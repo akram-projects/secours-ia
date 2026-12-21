@@ -1,0 +1,17 @@
+{
+  "id": "bleeding_adult_simple", "version": "0.1-demo", "language": "fr", "approval": "draft_simulation_only",
+  "source": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
+  "scope": "Adulte conscient, respiration normale, scène sûre, hémorragie externe visible et accessible, sans objet fiché. Compression manuelle uniquement; aucun autre geste couvert.",
+  "entry": "scene",
+  "nodes": {
+    "scene": {"kind":"question", "text":"La scène est-elle sûre pour vous ?", "yes":"adult", "no":"refer", "unknown":"scene"},
+    "adult": {"kind":"question", "text":"La personne est-elle adulte ?", "yes":"breathing", "no":"refer", "unknown":"adult"},
+    "breathing": {"kind":"question", "text":"La personne est-elle consciente et respire-t-elle normalement ?", "yes":"wound", "no":"refer", "unknown":"breathing"},
+    "wound": {"kind":"question", "text":"Le saignement externe est-il important, visible et accessible ?", "yes":"object", "no":"refer", "unknown":"wound"},
+    "object": {"kind":"question", "text":"Confirmez-vous qu'aucun objet n'est fiché dans la plaie ?", "yes":"pressure", "no":"refer", "unknown":"object"},
+    "pressure": {"kind":"instruction", "text":"Exercez une pression directe et ferme sur la plaie avec un tissu propre, si disponible.", "next":"maintain"},
+    "maintain": {"kind":"instruction", "text":"Maintenez la pression et suivez les consignes des secours.", "next":"monitor"},
+    "monitor": {"kind":"question", "text":"La personne est-elle toujours consciente et respire-t-elle normalement ?", "yes":"maintain", "no":"refer", "unknown":"refer"},
+    "refer": {"kind":"terminal", "text":"Situation non couverte ou incertaine. Contactez les secours et suivez leurs consignes. Aucun geste spécifique supplémentaire ne sera proposé."}
+  }
+}

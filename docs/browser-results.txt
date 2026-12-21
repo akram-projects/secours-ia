@@ -1,0 +1,1 @@
+PASS: Chromium mobile viewport; full path; confirmation; pause/resume; unsupported scenario; reset; late response ignored after pause; offline fetch bridge to real local API; no JS errors; no horizontal overflow.

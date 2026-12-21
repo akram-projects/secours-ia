@@ -1,0 +1,328 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[a4paper,margin=2.15cm]{geometry}
+\usepackage{microtype,enumitem,tabularx,array,booktabs,tikz,hyperref}
+\usetikzlibrary{positioning,arrows.meta,fit,shapes.geometric}
+\hypersetup{hidelinks,pdftitle={Rapport du sprint 0 -- Équipe 18},pdfauthor={Équipe 18}}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\tabcolsep}{5pt}
+\setlist{nosep,leftmargin=1.5em}
+\renewcommand{\arraystretch}{1.23}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\req}[3]{#1 & #2 & #3\\\midrule}
+\tikzset{bloc/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,font=\small,text width=4.4cm},arr/.style={-{Stealth[length=2mm]},thick},smallbloc/.style={bloc,text width=3.4cm},dec/.style={draw,diamond,aspect=2.4,align=center,font=\small,inner sep=1pt,text width=3cm}}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{2.1cm}
+{\large\scshape Projet d'équipe -- Équipe 18\par}
+\vspace{2.8cm}
+\rule{0.82\linewidth}{0.7pt}\par\vspace{9mm}
+{\Huge\bfseries Rapport du sprint 0\par}
+\vspace{8mm}
+{\LARGE Assistant intelligent\\d'assistance préhospitalière\par}
+\vspace{6mm}
+{\large Analyse des besoins, conception et choix technologiques\par}
+\vspace{9mm}\rule{0.82\linewidth}{0.7pt}\par
+\vfill
+{\large\bfseries Membres de l'équipe\par}
+\vspace{5mm}
+{\large Akram Elassri\par\vspace{2mm}
+Mohamed Anas Charkaoui\par\vspace{2mm}
+Atae Ahmadoun\par\vspace{2mm}
+ABOUBAKARI Nour-Islam\par}
+\vspace*{2.4cm}
+\end{titlepage}
+\pagestyle{empty}
+\section{Contexte, objectif et périmètre}
+Le projet vise à concevoir un assistant conversationnel de premiers secours destiné aux témoins non formés au Maroc. Il facilite l'accès aux services d'urgence et fournit un guidage interactif à partir de protocoles validés, lorsque les instructions d'un professionnel ne sont pas disponibles. Il ne remplace ni le régulateur médical ni les intervenants sur place.
+
+Le sprint 0 définit le périmètre, les exigences, les règles métier et l'architecture cible. Révision : l'inférence LLM utilise Groq pour la démonstration fictive, sous réserve d'accord de l'encadrant. Il s'agit d'une conception de MVP (produit minimum viable), et non d'un dispositif médical déjà validé ou déployé.
+
+\begin{tabularx}{\linewidth}{P{3.5cm}Y}
+\toprule
+\textbf{Dimension} & \textbf{Choix de conception}\\\midrule
+Public et contexte & Grand public, témoin d'une urgence chez l'adulte ; Maroc.\\
+Canal & Application web mobile progressive (PWA), sans inscription préalable.\\
+Langues & Français, arabe standard et darija marocaine ; textes et audio approuvés.\\
+Situations couvertes & Suspicion d'arrêt cardiaque, étouffement et hémorragie externe sévère chez l'adulte.\\
+Hors périmètre & Diagnostic, prescriptions, urgences pédiatriques, conversation généraliste, appels autonomes, intégration SAMU et suivi des ambulances.\\\bottomrule
+\end{tabularx}
+
+Le sujet initial [1] cite également les brûlures, l'inconscience et l'AVC. Ces situations ne disposent pas d'un parcours spécifique dans le MVP : elles sont orientées vers les secours sans improvisation. La restriction à trois scénarios est un choix de cadrage à faire approuver par l'encadrant. Les numéros mentionnés dans le sujet (141, 15, 112) constituent une configuration provisoire à vérifier auprès des services compétents avant diffusion.
+
+\subsection{Plan de réalisation : sprints 1 à 3}
+Trois sprints d'une semaine sont prévus pour l'équipe de quatre membres. Chaque sprint livre un incrément testable ; la sécurité médicale et les tests de base s'appliquent dès le premier.
+
+\small
+\begin{tabularx}{\linewidth}{P{2.3cm}Y P{3.7cm}}
+\toprule\textbf{Sprint et objectif} & \textbf{Tâches à réaliser} & \textbf{Livrable attendu}\\\midrule
+\textbf{Sprint 1}\newline Fondations et parcours texte &
+Dépôt Git, Docker Compose, API FastAPI et interface React PWA minimale ; API Groq et classification structurée ; collecte et structuration d'un premier protocole adulte, arbre LangGraph et récupération stricte Qdrant ; accès visible à l'appel ; intégration et tests des transitions et des garde-fous. &
+Un parcours textuel en français pour une urgence, de la description à la consigne validée.\\\midrule
+\textbf{Sprint 2}\newline Parcours d'urgence complet &
+Persistance SQLite et reprise de session ; appel via le composeur et gestion du statut déclaré ; pause, reprise et relais professionnel ; GPS et saisie manuelle ; deux autres protocoles adultes ; bilan secouriste ; tests de reprise et de cohérence. &
+Les trois parcours textuels en français, avec localisation, appel, reprise et bilan.\\\midrule
+\textbf{Sprint 3}\newline Voix, langues et recette &
+Intégration Faster-Whisper et VAD, lecture des audios prévalidés ; prise en charge de l'arabe et de la darija (classification, textes et audios) ; sécurité, expiration et suppression des sessions ; tests sur mobiles, latence, pannes et recette finale. &
+MVP multilingue texte et voix intégré, documentation et résultats de tests.\\\bottomrule
+\end{tabularx}
+\normalsize
+
+La vérification du matériel, le repérage des sources médicales et la préparation des traductions commencent dès le sprint 1, en parallèle du prototype. Les essais restent simulés ; tout usage réel nécessite l'approbation préalable des contenus médicaux et la vérification des procédures locales.
+
+\newpage
+\section{Besoins fonctionnels}
+\textbf{Acteur principal :} le témoin. Les services de secours constituent un acteur externe : ils reçoivent l'appel du témoin et le bilan communiqué par celui-ci, sans intégration informatique directe. L'équipe maintient les protocoles hors session, sans interface d'administration dédiée au MVP.
+
+\small
+\begin{tabularx}{\linewidth}{P{1.05cm}P{4.1cm}Y}
+\toprule \textbf{ID} & \textbf{Exigence fonctionnelle} & \textbf{Critère d'acceptation}\\\midrule
+\req{BF01}{Démarrer une session d'assistance sans compte et afficher les numéros locaux dès l'ouverture.}{Les numéros et l'accès à l'appel restent visibles dès le chargement, indépendamment de la disponibilité de l'API.}
+\req{BF02}{Recevoir une description textuelle ou vocale de l'incident et permettre le choix de langue.}{Un utilisateur peut saisir ou dicter son message ; en cas de refus du micro, le texte reste utilisable.}
+\req{BF03}{Identifier un scénario couvert à partir de la description et de questions ciblées.}{Une entrée ambiguë déclenche une clarification courte ; une situation hors périmètre est orientée vers les secours sans consigne spécifique.}
+\req{BF04}{Faciliter l'appel aux secours depuis l'interface.}{Un bouton ouvre le composeur natif via un lien téléphonique ; le témoin lance l'appel sans devoir terminer l'évaluation.}
+\req{BF05}{Obtenir et afficher la localisation de l'incident.}{Avec autorisation, GPS et précision sont affichés ; en cas d'échec ou de refus, une adresse ou un repère peut être saisi. Le témoin confirme que le lieu correspond à l'incident.}
+\req{BF06}{Fournir une consigne validée à la fois, par texte et voix, et adapter la suite aux réponses.}{La consigne correspond exactement à un identifiant de protocole approuvé ; une réponse inconnue ne permet pas d'avancer arbitrairement.}
+\req{BF07}{Suspendre et reprendre le guidage selon la disponibilité d'un professionnel.}{Le retour après un appel restaure la session ; la reprise nécessite confirmation et réévaluation. Une prise en charge professionnelle suspend le guidage.}
+\req{BF08}{Générer un bilan de transmission consultable.}{Le bilan distingue observations rapportées, actions confirmées et informations inconnues ; il est lisible par le témoin au téléphone ou sur place.}
+\req{BF09}{Terminer la session et permettre la suppression des données.}{Le témoin peut arrêter le guidage, clôturer l'incident et demander l'effacement de la session.}
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\textbf{Priorité :} toutes ces exigences font partie du MVP. Une demande sans rapport avec une urgence reçoit un rappel du rôle de l’assistant, sans conversation généraliste.
+
+\newpage
+\section{Besoins non fonctionnels}
+Les valeurs ci-dessous sont des objectifs d'acceptation proposés pour le prototype, non des résultats mesurés ni des garanties cliniques. Ils seront ajustés après identification du matériel et essais sur appareils réels.
+
+\small
+\begin{tabularx}{\linewidth}{P{1.25cm}P{4.1cm}Y}
+\toprule\textbf{ID} & \textbf{Exigence} & \textbf{Critère de vérification}\\\midrule
+\req{BNF01}{Sécurité médicale : aucune consigne libre.}{Toutes les sorties médicales du jeu de tests correspondent à une fiche approuvée et à une transition autorisée ; aucune consigne spécifique en cas d'incohérence.}
+\req{BNF02}{Priorité aux professionnels.}{Sur tous les tests de pause et de relais, aucune consigne médicale nouvelle ou déjà en lecture n'est audible en mode professionnel.}
+\req{BNF03}{Robustesse du TALN.}{Tester chaque langue et les entrées bruitées, ambiguës ou contradictoires. Mesurer rappel par scénario, erreurs de négation et taux de réponses inconnues ; pas de seuil clinique inventé.}
+\req{BNF04}{Réactivité.}{Cible prototype : p95 du tour texte $\leq 3$ s et du tour vocal $\leq 6$ s après fin de parole, ASR préchargé, sur matériel et réseau déclarés. Mesurer sur au moins 30 tours par mode ; appel accessible indépendamment de l'IA.}
+\req{BNF05}{Disponibilité et reprise.}{Restauration du nœud et du statut après rafraîchissement, redémarrage et retour d'appel. En panne du modèle ou réseau, afficher un repli et accès à l'appel, sans consigne improvisée.}
+\req{BNF06}{Confidentialité et isolation.}{HTTPS, contrôle d'accès, ports internes privés ; Groq reçoit uniquement des cas fictifs pour le MVP. Clé côté serveur ; aucune donnée réelle dans les essais ou traces.}
+\req{BNF07}{Minimisation et conservation.}{Pas de compte ; pas d'audio brut conservé ; supprimer sessions et checkpoints sur demande ou à expiration (cible : 24 h d'inactivité, à confirmer). Effacement des copies et politiques de sauvegarde inclus.}
+\req{BNF08}{Ergonomie et accessibilité.}{Interface lisible sur petit écran ; bouton d'appel visible, boutons larges, une instruction courte à la fois, possibilité de texte et de répétition. Tests Chrome Android et Safari iOS.}
+\req{BNF09}{Maintenabilité et traçabilité.}{Versions des arbres et fiches liées, sources référencées, tests de transitions et configuration Docker reproductible ; chaque instruction est traçable à sa version.}
+\req{BNF10}{Sécurité informatique.}{Tester isolation des sessions, entrées malformées, injections de prompt, limitation de débit, taille des uploads et délais d'attente ; pas de secret côté client.}
+\bottomrule
+\end{tabularx}
+\normalsize
+
+Presidio aide à détecter les informations personnelles mais ne garantit pas l'anonymisation, notamment en darija. L'API Groq reçoit le texte fictif et la question courante, sans identifiant de session ni GPS ajouté. Le texte libre peut néanmoins contenir des informations personnelles : les essais réels sont exclus. Cette dérogation à la souveraineté du sujet doit être approuvée par l'encadrant.
+
+
+\newpage
+\section{Workflow et gestion de la prise en charge}
+L'appel d'urgence et la disponibilité d'un guidage professionnel ne sont pas équivalents. L'assistant ne doit jamais retarder l'appel, ni émettre des instructions concurrentes avec celles d'un professionnel.
+
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 9mm]
+\node[bloc,text width=7cm] (start) {Ouverture : accès immédiat à l'appel\\Description de la situation par texte ou voix};
+\node[bloc,text width=7cm,below=of start] (assess) {Urgence : appel proposé sans attendre\\Évaluation et sélection du parcours applicable};
+\node[bloc,text width=7cm,below=of assess] (call) {Si appel sur ce téléphone : audio suspendu\\Session préservée ; statut déclaré au retour};
+\node[dec,below=6mm of call] (decision) {Guidage pro\\ disponible ?};
+\node[smallbloc,text width=4.5cm,below left=9mm and 10mm of decision] (ai) {Non : guidage IA\\si protocole applicable};
+\node[smallbloc,text width=4.5cm,below right=9mm and 10mm of decision] (pro) {Oui : guidage IA suspendu\\Bilan consultable};
+\node[bloc,text width=6cm,below=28mm of decision] (end) {Prise en charge sur place\\ou fin déclarée : clôture du guidage};
+\draw[arr] (start)--(assess);\draw[arr] (assess)--(call);\draw[arr] (call)--(decision);
+\draw[arr] (decision.west)-|node[pos=.22,above,font=\scriptsize]{Non} (ai.north);
+\draw[arr] (decision.east)-|node[pos=.22,above,font=\scriptsize]{Oui} (pro.north);
+\draw[arr] (ai.south)|-(end.west);\draw[arr] (pro.south)|-(end.east);
+\draw[arr] (ai.east)--node[above,font=\scriptsize]{Relais} (pro.west);
+\end{tikzpicture}
+
+{\small Figure 1 -- Parcours principal ; les états détaillés sont définis ci-dessous.}
+\end{center}
+\small
+\begin{tabularx}{\linewidth}{P{4.8cm}Y}
+\toprule\textbf{Événement déclaré} & \textbf{Comportement attendu}\\\midrule
+Appel non lancé ou impossible & Rappeler l'accès aux secours et permettre le guidage si le protocole est applicable.\\
+Appel sans réponse ou interrompu & Après retour dans l'application, proposer de recontacter les secours et reprendre après réévaluation.\\
+Secours en route, sans guidage & Continuer le guidage validé lorsque l'appel est terminé.\\
+Opérateur qui guide à distance & Arrêter les consignes et l'audio ; garder le bilan accessible.\\
+Professionnel qui cesse de guider & Reprise explicite seulement après vérification de l'état actuel ; ne pas rejouer une étape obsolète.\\
+Intervenants présents et prenant le relais & Terminer le guidage ; afficher le bilan.\\\bottomrule
+\end{tabularx}
+\normalsize
+
+Le statut est déclaré par le témoin : ni l'ouverture du composeur ni le retour au navigateur ne prouvent qu'un appel a abouti. Après un appel, si le statut reste inconnu, l'audio demeure suspendu jusqu'à confirmation. Avant tout appel, le guidage peut commencer sans attendre cette confirmation. Le MVP exclut le guidage vocal simultané à un appel actif sur le même appareil : adaptation de la demande de simultanéité du sujet [1].
+
+\newpage
+\section{Conception du moteur décisionnel et du RAG strict}
+\subsection{Séparer compréhension, décision et restitution}
+Le LLM est utilisé uniquement pour le TALN : extraction d'observations rapportées, classification du scénario ou de la réponse à une question. Les sorties sont structurées et validées. Une fonction Python applique les transitions d'un arbre clinique approuvé ; le modèle ne sélectionne pas librement de gestes et ne rédige aucune consigne médicale.
+
+\begin{center}
+\begin{tikzpicture}[node distance=7mm]
+\node[bloc,text width=3.5cm] (a) {Texte / transcription};
+\node[bloc,text width=3.5cm,right=of a] (b) {LLM : classification\\Pydantic : validation};
+\node[bloc,text width=3.5cm,right=of b] (c) {Arbre de décision\\Transition autorisée};
+\node[bloc,text width=3.5cm,below=of c] (d) {Qdrant : lecture exacte\\ID + langue + version};
+\node[bloc,text width=3.5cm,left=of d] (e) {Vérification de la fiche\\Texte / audio validés};
+\node[bloc,text width=3.5cm,left=of e] (f) {Réponse au témoin\\État sauvegardé};
+\draw[arr](a)--(b);\draw[arr](b)--(c);\draw[arr](c)--(d);\draw[arr](d)--(e);\draw[arr](e)--(f);
+\end{tikzpicture}
+
+{\small Figure 2 -- Chaîne d'exécution d'un tour de conversation.}
+\end{center}
+\subsection{Arbres de décision versionnés}
+Chaque protocole est représenté par un fichier JSON contenant les nœuds, les réponses autorisées, les transitions et les identifiants des fiches. Une transition ne dépend que de l'état validé et de l'événement normalisé. Le LLM est probabiliste ; seules les transitions et les contenus restitués sont déterministes à entrée normalisée identique.
+
+\begin{center}\small
+\begin{tabularx}{.95\linewidth}{P{3cm}Y}
+\toprule\textbf{Attribut} & \textbf{Exemple abstrait (non clinique)}\\\midrule
+Nœud courant & \texttt{assessment\_01}, question approuvée \texttt{Q001}\\
+Réponses admises & \texttt{YES}, \texttt{NO}, \texttt{UNKNOWN}\\
+Transitions & YES $\rightarrow$ A ; NO $\rightarrow$ B ; UNKNOWN $\rightarrow$ clarification\\
+Fiche & Identifiant stable, version, langue ; aucun texte généré\\\bottomrule
+\end{tabularx}
+\end{center}
+\subsection{Base de connaissances et recherche stricte}
+Les PDF officiels (Croix-Rouge, Croissant-Rouge, ERC) doivent être collectés et référencés. Des fiches courtes et leurs traductions sont structurées puis soumises à validation qualifiée avant ingestion. Chaque fiche possède un UUID Qdrant, un identifiant métier, une version, une langue, la source, un statut d'approbation et une référence audio. Le manifeste versionné associe chaque nœud aux UUID des trois langues.
+
+La recherche hybride (vecteurs denses BGE-M3 et représentation sparse) est utilisée pour retrouver les passages sources lors de la constitution et de la vérification du référentiel. En intervention, la lecture par UUID est imposée ; la version, la langue, l'approbation et l'intégrité sont contrôlées. Une fiche absente ou incohérente produit un message de repli validé, jamais une génération libre. Le terme « RAG strict » désigne ici une restitution sans génération libre. La recherche hybride reste disponible pour la préparation du référentiel, conformément au sujet ; elle ne décide jamais d'un geste [4].
+
+\newpage
+\section{Architecture technique cible}
+Architecture hybride : services métier et stockage auto-hébergés, classification par API Groq en HTTPS. Le navigateur accède à l'application via Nginx en HTTPS (cible MVP). Cette simplification évite le modèle LLM local, mais déroge à la contrainte de souveraineté du sujet [1] ; accord de l'encadrant requis. Seules des simulations fictives sont autorisées avec cette architecture.
+
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 7mm]
+\node[bloc,text width=7cm] (pwa) {\textbf{PWA React (téléphone)}\\Interface, micro, GPS, audio, lien d'appel};
+\node[bloc,text width=7cm,below=of pwa] (nginx) {\textbf{Nginx}\\HTTPS, fichiers statiques, reverse proxy, limitation};
+\node[bloc,text width=8cm,below=of nginx] (api) {\textbf{FastAPI + LangGraph}\\Règles métier, Pydantic, Presidio, bilan\\Volumes locaux : SQLite (checkpoints), arbres JSON, audio};
+\node[smallbloc] (qdrant) at ([yshift=-1.5cm]api.south) {\textbf{Qdrant}\\Fiches approuvées};
+\node[smallbloc,left=9mm of qdrant] (whisper) {\textbf{Faster-Whisper}\\Transcription locale};
+\node[smallbloc,right=12mm of api] (groq) {\textbf{GroqCloud}\\GPT-OSS 20B\\API externe};
+\node[bloc,text width=6cm,below=9mm of qdrant] (ingest) {\textbf{Ingestion locale (hors intervention)}\\PDF, BGE-M3 + sparse, fiches versionnées};
+\draw[arr](pwa)--node[right,font=\scriptsize]{HTTPS}(nginx);\draw[arr](nginx)--(api);
+\draw[arr] (api.east) -- node[above,font=\scriptsize]{HTTPS} (groq.west);
+\draw[arr] (api.south)--(qdrant.north);
+\draw[arr] (api.south) -- ++(0,-.3) -| (whisper.north);
+\draw[arr,dashed](ingest.north)--(qdrant.south);
+\node[draw,dashed,fit=(api)(qdrant)(whisper)(ingest),inner sep=6pt,label={[font=\scriptsize]below:Réseau privé et volumes Docker Compose}] {};
+\end{tikzpicture}
+
+{\small Figure 3 -- Architecture logique ; l'ingestion en pointillés est hors intervention.}
+\end{center}
+\subsection{Déploiement et responsabilités}
+\begin{itemize}
+\item Nginx sert la PWA, termine TLS et transmet les requêtes \texttt{/api} à FastAPI. Seul le port HTTPS est exposé au public ; les certificats doivent être reconnus par les appareils cibles. La création de session reste publique ; le contrôle du jeton de session est délégué à FastAPI via le proxy pour les routes protégées.
+\item FastAPI, Qdrant et l'ASR partagent un réseau privé Docker. Seule l'API dispose d'un réseau sortant vers Groq ; la clé reste côté serveur. Qdrant est en lecture seule pour l'exécution, écriture réservée à l'ingestion.
+\item SQLite est un fichier persistant monté uniquement dans le backend, pas un service réseau. Fiches, arbres, modèles ASR et audio restent locaux. Limiter les sorties réseau nécessaires ; l'API Groq impose une connexion Internet, un quota et un délai d'attente borné.
+\end{itemize}
+
+Une connexion au serveur et à Groq est nécessaire pour classifier le texte libre. En panne réseau, l'interface déjà chargée conserve l'accès aux numéros et au message de repli, sans mise en cache de données personnelles. Le composeur natif utilise le réseau téléphonique, indépendamment du backend.
+
+\textbf{Organisation du dépôt :} \texttt{frontend/}, \texttt{api/} (workflow, services, tests), \texttt{asr/}, \texttt{data/} (protocoles, audio), \texttt{ingestion/}, \texttt{nginx/} et \texttt{docker-compose.yml}.
+
+\newpage
+\section{Choix technologiques et interfaces}
+\small
+\begin{tabularx}{\linewidth}{P{3.2cm}P{4cm}Y}
+\toprule\textbf{Composant} & \textbf{Technologie} & \textbf{Justification}\\\midrule
+Frontend & React + TypeScript, PWA & Accessible par URL ; interface mobile dédiée. Évite la dépendance Telegram et le développement natif initial.\\
+API & Python, FastAPI, Pydantic & API typée, validation des entrées et sorties et contrats documentés.\\
+Orchestration & LangGraph & Nœuds fixes, transitions explicites et sauvegarde des états ; demandé dans le sujet [1,3].\\
+LLM externe & Groq API, GPT-OSS 20B & Classification structurée stricte ; pas de GPU LLM ni de téléchargement. Quotas, latence et qualité à évaluer [6].\\
+Reconnaissance vocale & Faster-Whisper + VAD & Transcription locale et détection de fin de parole ; qualité en darija à évaluer.\\
+Synthèse vocale & TTS local hors ligne + enregistrements validés & Produire et vérifier les fichiers audio avant déploiement ; lecture simple et reproductible. Voix humaine si TTS darija inadéquat.\\
+Connaissances & Qdrant + BGE-M3 & Référentiel versionné ; recherche hybride de préparation et lecture exacte en production.\\
+Persistance & SQLite (WAL) & Un seul backend, transactions courtes, volume persistant. PostgreSQL si montée en charge justifiée [5].\\
+Garde-fous & Pydantic + Presidio + règles Python & Schémas fermés, minimisation des données et contrôle de la restitution.\\
+Infrastructure & Nginx, Docker Compose & HTTPS, réseau privé et sortie API, déploiement reproductible.\\\bottomrule
+\end{tabularx}
+\normalsize
+
+\subsection{Contrat d'API minimal}
+\small
+\begin{tabularx}{\linewidth}{P{1.7cm}P{5.7cm}Y}
+\toprule\textbf{Méthode} & \textbf{Route (préfixe /api)} & \textbf{Rôle}\\\midrule
+POST & \texttt{/sessions} & Créer une session anonyme.\\
+POST & \texttt{/sessions/\{id\}/message} & Traiter une réponse textuelle ou un choix.\\
+POST & \texttt{/sessions/\{id\}/audio} & Transcrire et traiter un segment vocal.\\
+POST & \texttt{/sessions/\{id\}/event} & Appel, statut déclaré, pause, reprise, fin.\\
+PATCH & \texttt{/sessions/\{id\}/location} & Enregistrer le lieu confirmé.\\
+GET & \texttt{/sessions/\{id\}} & Restaurer l'état courant.\\
+GET & \texttt{/sessions/\{id\}/report} & Restituer le bilan structuré.\\
+DELETE & \texttt{/sessions/\{id\}} & Supprimer les données de session.\\\bottomrule
+\end{tabularx}
+\normalsize
+
+Un échange HTTP par tour suffit au MVP ; aucun WebSocket n'est indispensable. L'API retourne le texte validé, la référence audio locale, les choix possibles et la révision d'état. L'audio est servi sur la même origine. Le client envoie un identifiant d'événement unique et la révision attendue pour éviter les doubles transitions.
+
+\newpage
+\section{Gestion des sessions et interface vocale}
+\subsection{État applicatif et LangGraph}
+L'identifiant de session aléatoire est associé à un jeton opaque sécurisé, stocké dans un cookie HttpOnly, Secure et SameSite (contrôle de l’origine des requêtes mutantes). Le jeton autorise uniquement l'accès à la session correspondante. Le backend vérifie la propriété de chaque requête. Aucun secret d'API interne n'est exposé au navigateur.
+
+LangGraph utilise un checkpointer SQLite persistant, avec un \texttt{thread\_id} interne par session. Les nœuds enchaînent validation, classification, transition et restitution ; les événements d'appel et de relais sont traités par des règles directes, sans LLM. L'attente de la réponse suivante ou du retour après appel n'occupe aucun processus actif. Les checkpoints permettent la reprise [3]. Le choix de LangGraph répond au sujet ; un automate Python simple serait également possible. Un seul état métier fait autorité dans le checkpoint, sans duplication dans une seconde base de sessions.
+
+\small
+\begin{tabularx}{\linewidth}{P{4.2cm}Y}
+\toprule\textbf{Données de session} & \textbf{Utilisation}\\\midrule
+Identifiant interne, langue, révision & Isolation, restitution et ordre des événements.\\
+Statut, protocole et version, nœud & Reprendre le parcours exact ; verrouiller la version pendant la session.\\
+Statut d'appel déclaré & Non lancé, en attente de retour, non joint, contact établi ; jamais déduit automatiquement.\\
+Guidage professionnel & Inconnu, indisponible, actif, relais sur place.\\
+Observations et actions confirmées & Bilan factuel ; une instruction diffusée n'est pas une action effectuée.\\
+Localisation et précision GPS & Lieu confirmé ou repère saisi ; accès réservé à la session.\\
+Horodatage et expiration & Nettoyage des données et contrôle de reprise.\\\bottomrule
+\end{tabularx}
+\normalsize
+
+Les mises à jour sont sérialisées par session (un processus API au MVP). La révision et l'identifiant d'événement empêchent le double avancement. Une pause ne doit pas attendre l'inférence : elle invalide la révision en cours, vérifiée avant toute écriture du résultat. Un événement de pause interrompt la lecture côté client immédiatement ; une réponse réseau tardive d'une ancienne révision ne doit pas relancer l'audio. Au retour, le backend applique les règles de reprise et réévalue les observations pertinentes. Un bilan est produit par un gabarit déterministe, sans déduction clinique.
+
+\subsection{Interaction vocale et limites de la PWA}
+Le navigateur demande l'autorisation du micro sur HTTPS [2]. Après activation explicite du mode vocal, il enregistre un segment, détecte la fin de parole (VAD), envoie l'audio à l'ASR local, puis joue la réponse validée avant de reprendre l'écoute. Ce mode alterné limite l'écho ; le texte, la répétition audio et les boutons de réponse restent disponibles. La capture s'arrête lorsque la page est masquée ou que l'appel est lancé ; après retour, la reprise requiert une action du témoin. Le verrou d'écran est demandé si disponible, sans garantie de maintien [2].
+
+La géolocalisation est demandée sans bloquer l'appel ni le guidage. L'application ne dépend pas d'un service cartographique externe : coordonnées, précision et repère suffisent. Les fichiers audio temporaires sont supprimés après transcription ; pas d'enregistrement de conversations téléphoniques.
+
+\newpage
+\section{Plan de validation et risques}
+\subsection{Scénarios de recette prioritaires}
+\small
+\begin{tabularx}{\linewidth}{P{1cm}P{5.1cm}Y}
+\toprule\textbf{Test} & \textbf{Scénario} & \textbf{Résultat attendu}\\\midrule
+T01 & Ouverture, message ambigu ou hors périmètre & Appel accessible ; clarification ou orientation ; pas de consigne hors protocole.\\
+T02 & Parcours des trois urgences, en trois langues & Transitions valides pour chaque réponse ; contrôle des branches et du référentiel.\\
+T03 & Appel non répondu, retour après appel, opérateur qui guide, arrivée des secours & Pause, reprise après réévaluation ou fin selon statut déclaré ; bilan exact.\\
+T04 & Micro/GPS refusé ; darija bruitée & Texte ou repère manuel ; ambiguïté traitée sans inventer de réponse.\\
+T05 & Fiche manquante, LLM indisponible ou format incorrect & Repli validé, pas de geste généré.\\
+T06 & Deux requêtes identiques, réponse tardive, rafraîchissement & Aucun double avancement ; état persistant et absence de lecture tardive après pause.\\
+T07 & Session expirée, accès à l'identifiant d'autrui, injection & Accès refusé ; règles métier intactes ; suppression vérifiée.\\
+T08 & Latence et concurrence sur matériel cible & Mesures documentées et décision sur capacité ; pas de promesse de charge non testée.\\\bottomrule
+\end{tabularx}
+\normalsize
+\subsection{Risques à lever avant la réalisation}
+\begin{itemize}
+\item \textbf{Protocoles :} sources, droits de réutilisation et approbation des arbres, consignes et traductions par un référent qualifié avant usage réel.
+\item \textbf{Voix et matériel :} mesurer la qualité en trois langues, les ressources ASR, la latence et les quotas Groq. Vérifier la dégradation en panne réseau.
+\item \textbf{Téléphonie :} vérifier les procédures et tester le retour depuis une communication ordinaire, sans appeler les numéros d'urgence pour les essais.
+\end{itemize}
+
+\textbf{Critère de fin de sprint :} critères d'acceptation couverts, tests automatisés réussis et documentation actualisée. Les essais utilisent des données fictives. Aucun résultat de test ni validation médicale n'est revendiqué au sprint 0.
+
+\subsection*{Références}
+\small
+[1] \textit{Projet d'équipe}, document de consignes fourni (2 pages). Source des contraintes académiques et du périmètre initial.\par
+[2] MDN Web Docs, \href{https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia}{\texttt{MediaDevices.getUserMedia()}} et \href{https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API}{Screen Wake Lock API}. Permissions, HTTPS et visibilité.\par
+[3] LangChain, documentation LangGraph : \href{https://docs.langchain.com/oss/python/langgraph/persistence}{Persistence} et \href{https://docs.langchain.com/oss/python/langgraph/interrupts}{Interrupts}. Sauvegarde de l'état et reprise.\par
+[4] Qdrant, \href{https://qdrant.tech/documentation/hybrid-queries/}{Hybrid Queries} et \href{https://api.qdrant.tech/api-reference/points/get-point}{Retrieve a point}. Recherche hybride et lecture par identifiant.\par
+[5] SQLite, \href{https://www.sqlite.org/wal.html}{Write-Ahead Logging}. Concurrence des lectures et limite d'un écrivain à la fois.\par
+[6] Groq, \href{https://console.groq.com/docs/structured-outputs}{Structured Outputs}, \href{https://console.groq.com/docs/your-data}{Your Data} et \href{https://console.groq.com/docs/rate-limits}{Rate Limits}. Inférence externe, schéma strict et limites.\\
+Le corpus médical définitif et ses versions seront référencés dans le livrable d'ingestion.
+\end{document}

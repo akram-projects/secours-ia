@@ -1,0 +1,38 @@
+name: secours-sprint1
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.16.2
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_WRITE_KEY:?set QDRANT_WRITE_KEY}
+      QDRANT__SERVICE__READ_ONLY_API_KEY: ${QDRANT_READ_KEY:?set QDRANT_READ_KEY}
+    volumes: [qdrant_data:/qdrant/storage]
+    networks: [private]
+  api:
+    build: .
+    environment:
+      APP_MODE: demo
+      CLASSIFIER: ${CLASSIFIER:-groq}
+      ALLOW_SYNTHETIC_CLOUD: ${ALLOW_SYNTHETIC_CLOUD:-0}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      GRAPH_ENGINE: langgraph
+      PROTOCOL_REPOSITORY: qdrant
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_READ_KEY: ${QDRANT_READ_KEY:?set QDRANT_READ_KEY}
+    depends_on: [qdrant]
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [private, egress]
+  seed:
+    build: .
+    profiles: [tools]
+    command: [python, -m, app.seed]
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_WRITE_KEY: ${QDRANT_WRITE_KEY:?set QDRANT_WRITE_KEY}
+    networks: [private]
+volumes:
+  qdrant_data:
+networks:
+  private:
+    internal: true
+  egress: {}

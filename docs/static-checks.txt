@@ -1,0 +1,3 @@
+PASS: Compose YAML parsed; private Qdrant network; API egress; localhost-only published API; secret variables only in backend services as intended.
+PASS: no .env file included; .env ignored.
+PASS: JSON files parsed. Docker engine and real network not executed.
