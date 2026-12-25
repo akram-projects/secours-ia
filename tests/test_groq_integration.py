@@ -29,7 +29,7 @@ def test_buttons_bypass_provider_and_confirmation():
         return httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':'{"label":"'+next(labels)+'"}'}}]})
     with setup(handler) as c:
         s=c.post('/api/sessions').json(); s=turn(c,s,'message','Incident fictif'); assert s['node']=='scene'
-        s=turn(c,s,'message','Oui'); assert s['pending']=='yes' and s['record'] is None
+        s=turn(c,s,'message','Oui'); assert s['pending']=='yes' and s['record']['node_id']=='scene'
         s=turn(c,s,'confirm'); assert s['node']=='adult'
         s=turn(c,s,'yes'); assert s['node']=='breathing'
         assert len(calls)==2

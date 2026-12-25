@@ -1,10 +1,15 @@
 {
-  "id": "bleeding_adult_simple", "version": "0.1-demo", "language": "fr", "approval": "draft_simulation_only",
+  "id": "bleeding_adult_simple", "version": "0.2-demo", "language": "fr", "approval": "draft_simulation_only",
   "source": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
   "scope": "Adulte conscient, respiration normale, scène sûre, hémorragie externe visible et accessible, sans objet fiché. Compression manuelle uniquement; aucun autre geste couvert.",
   "entry": "scene",
+  "safety": {
+    "required_checks": ["scene", "adult", "breathing", "wound", "object"],
+    "referral": "refer",
+    "max_clarifications": 1
+  },
   "nodes": {
-    "scene": {"kind":"question", "text":"La scène est-elle sûre pour vous ?", "yes":"adult", "no":"refer", "unknown":"scene"},
+    "scene": {"kind":"question", "text":"La scène est-elle sûre pour vous ?", "contact":"Simulez l’appel aux secours dès maintenant.", "yes":"adult", "no":"refer", "unknown":"scene"},
     "adult": {"kind":"question", "text":"La personne est-elle adulte ?", "yes":"breathing", "no":"refer", "unknown":"adult"},
     "breathing": {"kind":"question", "text":"La personne est-elle consciente et respire-t-elle normalement ?", "yes":"wound", "no":"refer", "unknown":"breathing"},
     "wound": {"kind":"question", "text":"Le saignement externe est-il important, visible et accessible ?", "yes":"object", "no":"refer", "unknown":"wound"},

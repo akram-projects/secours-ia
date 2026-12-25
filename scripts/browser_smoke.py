@@ -23,7 +23,7 @@ with open(ROOT/'docs/browser-server.log','w') as log:
             except urllib.error.HTTPError as e:
                 return {'status':e.code,'data':None}
         with sync_playwright() as p:
-            executable=shutil.which('chromium') or shutil.which('chromium-browser')
+            executable=shutil.which('chromium') or shutil.which('chromium-browser') or shutil.which('google-chrome')
             browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
             page=browser.new_page(viewport={'width':390,'height':844},device_scale_factor=1,is_mobile=True,has_touch=True)
             errors=[];page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGE ERROR:',e,flush=True)))
@@ -34,7 +34,7 @@ with open(ROOT/'docs/browser-server.log','w') as log:
             page.get_by_label('Message').fill('oui');page.get_by_role('button',name='Envoyer').click();expect(page.get_by_text('Interprétation proposée :')).to_be_visible();page.get_by_role('button',name='Confirmer').click()
             for question in ['La personne est-elle adulte ?', 'La personne est-elle consciente et respire-t-elle normalement ?', 'Le saignement externe est-il important, visible et accessible ?', "Confirmez-vous qu'aucun objet n'est fiché dans la plaie ?"]:
                 expect(page.locator('.current').get_by_text(question,exact=True)).to_be_visible();page.get_by_role('button',name='Oui',exact=True).click()
-            expect(page.get_by_text('CONSIGNE DE SIMULATION')).to_be_visible();expect(page.get_by_text('pressure · 0.1-demo · brouillon')).to_be_visible()
+            expect(page.get_by_text('CONSIGNE DE SIMULATION')).to_be_visible();expect(page.get_by_text('pressure · 0.2-demo · brouillon')).to_be_visible()
             page.screenshot(path=str(ROOT/'docs/ui-guidance.png'),full_page=True)
             page.get_by_role('button',name='Simuler l’appel / suspendre').click();expect(page.get_by_text('Appel simulé : le guidage est suspendu. Priorité aux professionnels.')).to_be_visible();expect(page.get_by_text('CONSIGNE DE SIMULATION')).to_have_count(0)
             page.get_by_role('button',name='Reprendre sans guidage professionnel').click();expect(page.get_by_label('Message')).to_be_enabled()

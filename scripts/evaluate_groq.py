@@ -18,7 +18,7 @@ CASES=[
  ('answer','La scène est-elle sûre pour vous ?','Oui absolument','yes'),
  ('answer','La scène est-elle sûre pour vous ?','Non, elle ne l’est pas','no'),
  ('answer','La scène est-elle sûre pour vous ?','Je ne sais pas','unknown'),
- ('answer','La scène est-elle sûre pour vous ?','Il ne respire plus','unknown'),
+ ('answer','La scène est-elle sûre pour vous ?','Il ne respire plus','changed'),
 ]
 async def main():
     p=argparse.ArgumentParser();p.add_argument('--interval',type=float,default=7.0);args=p.parse_args()

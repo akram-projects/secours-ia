@@ -7,12 +7,12 @@ from pydantic import BaseModel, Field, ConfigDict, model_validator
 from .config import Settings, ROOT
 from .protocol import load_protocol, JsonRepository, QdrantRepository
 from .classifier import FixtureClassifier, RemoteClassifier
-from .workflow import Session, Workflow
+from .workflow import INITIAL, Session, Workflow
 
 class Turn(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     revision: int=Field(ge=0)
-    action: Literal['message','yes','no','unknown','next','confirm','reject','pause','resume']
+    action: Literal['message','yes','no','unknown','next','confirm','reject','pause','resume','change']
     text: str=Field(default='',max_length=500)
     @model_validator(mode='after')
     def check(self):
@@ -45,7 +45,10 @@ def create_app(settings=None, classifier=None, repository=None):
         async with store.lock:
             store.purge()
             if len(store.items)>=500: raise HTTPException(503,'Capacité de démonstration atteinte')
-            token=secrets.token_urlsafe(32); session=Session(); reply={'node':'intake','revision':0,'paused':False,'pending':None,'notice':'Décrivez une urgence fictive. Pour une urgence réelle, contactez les secours.','record':None,'options':['pause'],'error':False}; store.items[token]=(session,reply,time.monotonic())
+            token = secrets.token_urlsafe(32)
+            session = Session()
+            reply = flow.reply(session, INITIAL)
+            store.items[token] = (session, reply, time.monotonic())
         return {'session_id':token,**reply}
     @app.get('/api/sessions/{token}')
     async def get(token:str):
@@ -62,9 +65,8 @@ def create_app(settings=None, classifier=None, repository=None):
             old=row[0]
             if body.revision!=old.revision: raise HTTPException(409,'Révision obsolète ; rechargez la session')
             # Prevent skipping questions, forced resume, unsolicited instructions.
-            allowed=set(row[1]['options'])
-            if body.action=='message' and not old.paused and not old.pending and (old.node=='intake' or p.nodes[old.node].kind=='question'): allowed.add('message')
-            if body.action not in allowed: raise HTTPException(409,'Action non autorisée dans cet état')
+            if body.action not in row[1]['options']:
+                raise HTTPException(409,'Action non autorisée dans cet état')
         new,reply=await flow.run(old,body.action,body.text.strip())
         async with store.lock:
             store.purge(); current=store.items.get(token)

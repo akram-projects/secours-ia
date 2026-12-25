@@ -1,13 +1,24 @@
 from dataclasses import dataclass, replace
-from typing import TypedDict, Literal
+from typing import Literal, TypedDict
+
+from .classifier import LABELS, conflicts_with_answer, safety_override
 from .protocol import payload
+
+SAFE = 'Contactez les secours et suivez leurs consignes. Aucun geste spécifique n’est proposé.'
+INITIAL = 'Décrivez une urgence fictive. Pour une urgence réelle, contactez les secours.'
+CHANGE = 'Évaluation interrompue. Contactez les secours. Décrivez la situation actuelle.'
+PAUSE = 'Appel simulé : le guidage est suspendu. Priorité aux professionnels.'
+RESUME = 'Reprise de l’évaluation. Décrivez la situation actuelle.'
+
 
 @dataclass(frozen=True)
 class Session:
     node: str = 'intake'
     paused: bool = False
-    pending: str | None = None
+    pending: Literal['yes', 'no'] | None = None
     revision: int = 0
+    clarifications: int = 0
+
 
 class FlowState(TypedDict, total=False):
     session: Session
@@ -15,84 +26,175 @@ class FlowState(TypedDict, total=False):
     text: str
     label: str
     candidate: Session
+    notice: str | None
+    error: bool
     reply: dict
 
-SAFE='Contactez les secours et suivez leurs consignes. Aucun geste spécifique n’est proposé.'
+
 class Workflow:
     def __init__(self, protocol, classifier, repository, engine):
-        self.p=protocol; self.c=classifier; self.r=repository; self.engine=engine
-        self.graph=None
-        if engine=='langgraph':
-            from langgraph.graph import StateGraph, START, END
-            b=StateGraph(FlowState)
-            b.add_node('interpret',self.interpret); b.add_node('transition',self.transition); b.add_node('retrieve',self.retrieve)
-            b.add_edge(START,'interpret'); b.add_edge('interpret','transition'); b.add_edge('transition','retrieve'); b.add_edge('retrieve',END)
-            self.graph=b.compile()
+        self.protocol = protocol
+        self.classifier = classifier
+        self.repository = repository
+        self.graph = None
+        if engine == 'langgraph':
+            from langgraph.graph import END, START, StateGraph
 
-    async def interpret(self,s):
-        session=s['session']; action=s['action']; label='unknown'
-        if action=='message' and not session.paused and session.pending is None:
-            if session.node=='intake' or self.p.nodes[session.node].kind=='question':
-                try: label=await self.c.classify(s['text'],'intake' if session.node=='intake' else 'answer', '' if session.node=='intake' else self.p.nodes[session.node].text)
-                except Exception: label='unavailable'
-        return {'label':label}
+            graph = StateGraph(FlowState)
+            graph.add_node('interpret', self.interpret)
+            graph.add_node('transition', self.transition)
+            graph.add_node('retrieve', self.retrieve)
+            graph.add_edge(START, 'interpret')
+            graph.add_edge('interpret', 'transition')
+            graph.add_edge('transition', 'retrieve')
+            graph.add_edge('retrieve', END)
+            self.graph = graph.compile()
 
-    async def transition(self,s):
-        old=s['session']; action=s['action']; label=s['label']; new=replace(old,revision=old.revision+1); note=None
-        if action=='pause': new=replace(new,paused=True,pending=None); note='Appel simulé : le guidage est suspendu. Priorité aux professionnels.'
-        elif action=='resume':
-            if old.paused: new=replace(new,paused=False,node='intake',pending=None); note='Reprise de l’évaluation. Décrivez la situation actuelle.'
-            else: note='Aucune suspension en cours.'
-        elif old.paused: note='Guidage suspendu. Reprenez uniquement si aucun professionnel ne vous guide.'
-        elif old.pending:
-            if action=='confirm': new=replace(new,node=getattr(self.p.nodes[old.node],old.pending),pending=None)
-            elif action=='reject': new=replace(new,pending=None); note='Réponse non retenue. Répondez avec les boutons.'
-            else: note='Confirmez ou corrigez l’interprétation avant de continuer.'
-        elif old.node=='intake':
-            if action=='message':
-                if label=='bleeding': new=replace(new,node=self.p.entry)
-                elif label=='non_emergency': note='Assistant réservé aux urgences simulées. Décrivez un incident fictif.'
-                elif label=='unsupported': note=SAFE
-                elif label=='unavailable': note='Classification indisponible. '+SAFE
-                else: note='Situation incertaine. Décrivez brièvement ce qui se passe. '+SAFE
-            else: note='Décrivez la situation fictive par texte.'
+    def options(self, session):
+        if session.paused:
+            return ['resume']
+        if session.node == 'intake':
+            return ['message', 'change', 'pause']
+        if session.pending:
+            actions = ['confirm', 'reject', 'message']
         else:
-            n=self.p.nodes[old.node]
-            if n.kind=='question':
-                if action in ('yes','no','unknown'): new=replace(new,node=getattr(n,action))
-                elif action=='message':
-                    if label in ('yes','no'): new=replace(new,pending=label); note='Confirmez la réponse interprétée.'
-                    elif label=='unavailable': note='Classification indisponible. Utilisez les boutons. '+SAFE
-                    else:
-                        new=replace(new,node=n.unknown); note='Réponse incertaine.'
-                else: note='Répondez à la question affichée.'
-            elif n.kind=='instruction':
-                if action=='next': new=replace(new,node=n.next)
-                else: note='Pour continuer la simulation, utilisez « Suite ». En cas de changement, réévaluez ou suivez les secours.'
-            else: note=SAFE
-        return {'candidate':new,'reply':{'notice':note}}
+            kind = self.protocol.nodes[session.node].kind
+            actions = {
+                'question': ['yes', 'no', 'unknown', 'message'],
+                'instruction': ['next', 'message'],
+                'terminal': [],
+            }[kind]
+        return [*actions, 'change', 'pause']
 
-    async def retrieve(self,s):
-        old=s['session']; new=s['candidate']; note=s['reply']['notice']; record=None; error=False
-        if not new.paused and new.node!='intake' and not new.pending:
+    def reply(self, session, notice, record=None, error=False):
+        return {
+            'node': session.node,
+            'revision': session.revision,
+            'paused': session.paused,
+            'pending': session.pending,
+            'notice': notice,
+            'record': record,
+            'options': self.options(session),
+            'error': error,
+        }
+
+    async def interpret(self, state):
+        if state['action'] != 'message':
+            return {'label': 'unknown'}
+
+        session, text = state['session'], state['text']
+        stage, question = 'intake', ''
+        if session.node != 'intake':
+            node = self.protocol.nodes[session.node]
+            # Only the buttons are valid confirmations or instruction acknowledgements.
+            # New free text at these stages must invalidate the old path immediately.
+            if session.pending or node.kind != 'question':
+                return {'label': 'changed'}
+            stage, question = 'answer', node.text
+
+        override = safety_override(text, stage)
+        if override:
+            return {'label': override}
+        try:
+            label = await self.classifier.classify(text, stage, question)
+        except Exception:  # noqa: BLE001 - never continue from an unclassified update
+            return {'label': 'unavailable'}
+        if label not in LABELS[stage]:
+            return {'label': 'unavailable'}
+        # An unrecognised description could be a new symptom. Only allow a
+        # clarification on a plain expression of uncertainty, or its button.
+        if stage == 'answer' and (label == 'unknown' or conflicts_with_answer(text, label)):
+            return {'label': 'changed'}
+        return {'label': label}
+
+    def clarify(self, session, notice):
+        rules = self.protocol.safety
+        target = session.node
+        if target != 'intake':
+            target = self.protocol.nodes[target].unknown
+        if target == rules.referral or session.clarifications >= rules.max_clarifications:
+            return self.move(session, rules.referral)
+        return {
+            'candidate': replace(session, pending=None, clarifications=session.clarifications + 1),
+            'notice': notice,
+        }
+
+    @staticmethod
+    def move(session, target, notice=None):
+        # Only the revision survives a change of step. In particular, there
+        # is no stored confirmation that could be reused after reassessment.
+        return {'candidate': Session(node=target, revision=session.revision), 'notice': notice}
+
+    async def transition(self, state):
+        old, action, label = state['session'], state['action'], state['label']
+        session = replace(old, revision=old.revision + 1)
+        if action == 'pause':
+            return {'candidate': Session(paused=True, revision=session.revision), 'notice': PAUSE}
+        if action in ('change', 'resume'):
+            return self.move(session, 'intake', CHANGE if action == 'change' else RESUME)
+        if label == 'unavailable':
+            return {
+                **self.move(session, 'intake', 'Classification indisponible. ' + SAFE),
+                'error': True,
+            }
+        if label == 'changed':
+            return self.move(session, self.protocol.safety.referral, 'Évaluation interrompue.')
+
+        if old.node == 'intake':
+            if label == 'bleeding':
+                return self.move(session, self.protocol.entry)
+            if label == 'unsupported':
+                return self.move(session, 'intake', SAFE)
+            if label == 'non_emergency':
+                return self.move(
+                    session,
+                    'intake',
+                    'Assistant réservé aux urgences simulées. Décrivez un incident fictif.',
+                )
+            return self.clarify(
+                session, 'Situation incertaine. Décrivez brièvement ce qui se passe. ' + SAFE
+            )
+
+        node = self.protocol.nodes[old.node]
+        if action == 'reject':
+            return self.clarify(session, 'Réponse non retenue. Répondez avec les boutons.')
+        if action == 'confirm':
+            return self.move(session, getattr(node, old.pending))
+        if action == 'next':
+            return self.move(session, node.next)
+        if action in ('yes', 'no'):
+            return self.move(session, getattr(node, action))
+        if label in ('yes', 'no'):
+            return {
+                'candidate': replace(session, pending=label),
+                'notice': 'Confirmez la réponse interprétée.',
+            }
+        return self.clarify(session, 'Réponse incertaine. Vérifiez la question avant de répondre.')
+
+    async def retrieve(self, state):
+        session, notice = state['candidate'], state['notice']
+        error = state.get('error', False)
+        record = None
+        if not session.paused and session.node != 'intake':
             try:
-                record=await self.r.get(new.node)
-                if record!=payload(self.p,new.node): raise ValueError('Fiche non conforme')
-            except Exception:
-                # Fail closed: no instruction, never use stale/fallback content.
-                record=None; new=replace(old,revision=new.revision,paused=True,pending=None); note='Référentiel indisponible ou incohérent. '+SAFE; error=True
-        options=[]
-        if new.paused: options=['resume']
-        elif new.pending: options=['confirm','reject','pause']
-        elif new.node=='intake': options=['pause']
-        elif record['kind']=='question': options=['yes','no','unknown','pause']
-        elif record['kind']=='instruction': options=['next','pause']
-        else: options=['pause']
-        return {'candidate':new,'reply':{'node':new.node,'revision':new.revision,'paused':new.paused,'pending':new.pending,'notice':note,'record':record,'options':options,'error':error}}
+                record = await self.repository.get(session.node)
+                if record != payload(self.protocol, session.node):
+                    raise ValueError('Fiche non conforme')
+            except Exception:  # noqa: BLE001 - fail closed on any repository failure
+                # Never fall back to a previous question, confirmation or instruction.
+                record = None
+                session = Session(revision=session.revision, paused=True)
+                notice = 'Référentiel indisponible ou incohérent. ' + SAFE
+                error = True
+        return {'candidate': session, 'reply': self.reply(session, notice, record, error)}
 
-    async def run(self,session,action,text=''):
-        s={'session':session,'action':action,'text':text}
-        if self.graph: s=await self.graph.ainvoke(s)
+    async def run(self, session, action, text=''):
+        if action not in self.options(session):
+            raise ValueError('Action non autorisée dans cet état')
+        state = {'session': session, 'action': action, 'text': text}
+        if self.graph:
+            state = await self.graph.ainvoke(state)
         else:
-            for fn in (self.interpret,self.transition,self.retrieve): s.update(await fn(s))
-        return s['candidate'],s['reply']
+            for step in (self.interpret, self.transition, self.retrieve):
+                state.update(await step(state))
+        return state['candidate'], state['reply']

@@ -1,41 +1,204 @@
-"""Real Chromium end-to-end test against local FastAPI, offline fixtures only."""
-import os, subprocess, sys, time, urllib.request, shutil
+"""Chrome end-to-end safety checks using the local FastAPI simulation only."""
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
 from pathlib import Path
-from playwright.sync_api import sync_playwright, expect
-ROOT=Path(__file__).resolve().parents[1]
-url='http://127.0.0.1:8765'
-env={**os.environ,'PYTHONPATH':str(ROOT/'backend'),'APP_MODE':'demo','CLASSIFIER':'fixture','GRAPH_ENGINE':'python','PROTOCOL_REPOSITORY':'json'}
-with open(ROOT/'docs/browser-server.log','w') as log:
-    proc=subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8765','--no-access-log'],cwd=ROOT,env=env,stdout=log,stderr=log)
-    try:
-        for _ in range(60):
-            try:
-                with urllib.request.urlopen(url+'/api/health',timeout=1) as r:
-                    if r.status==200: break
-            except OSError: time.sleep(.15)
-        else: raise RuntimeError('API not started')
-        with sync_playwright() as p:
-            executable=shutil.which('chromium') or shutil.which('chromium-browser')
-            browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
-            page=browser.new_page(viewport={'width':390,'height':844},device_scale_factor=1,is_mobile=True,has_touch=True)
-            errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-            page.goto(url); expect(page.get_by_text('Simulation uniquement')).to_be_visible(); expect(page.get_by_label('Message')).to_be_enabled(); expect(page.get_by_text('141 · SAMU')).to_be_visible()
-            page.screenshot(path=str(ROOT/'docs/ui-start.png'),full_page=True)
-            page.get_by_label('Message').fill('Un adulte saigne abondamment du bras');page.get_by_role('button',name='Envoyer').click()
-            expect(page.locator('.current').get_by_text('La scène est-elle sûre pour vous ?')).to_be_visible()
-            page.get_by_label('Message').fill('oui');page.get_by_role('button',name='Envoyer').click();expect(page.get_by_text('Interprétation proposée :')).to_be_visible();page.get_by_role('button',name='Confirmer').click()
-            for question in ['La personne est-elle adulte ?', 'La personne est-elle consciente et respire-t-elle normalement ?', 'Le saignement externe est-il important, visible et accessible ?', "Confirmez-vous qu'aucun objet n'est fiché dans la plaie ?"]:
-                expect(page.locator('.current').get_by_text(question,exact=True)).to_be_visible();page.get_by_role('button',name='Oui',exact=True).click()
-            expect(page.get_by_text('CONSIGNE DE SIMULATION')).to_be_visible();expect(page.get_by_text('pressure · 0.1-demo · brouillon')).to_be_visible()
-            page.screenshot(path=str(ROOT/'docs/ui-guidance.png'),full_page=True)
-            page.get_by_role('button',name='Simuler l’appel / suspendre').click();expect(page.get_by_text('Appel simulé : le guidage est suspendu. Priorité aux professionnels.')).to_be_visible();expect(page.get_by_text('CONSIGNE DE SIMULATION')).to_have_count(0)
-            page.get_by_role('button',name='Reprendre sans guidage professionnel').click();expect(page.get_by_label('Message')).to_be_enabled()
-            page.get_by_label('Message').fill('Il ne respire plus');page.get_by_role('button',name='Envoyer').click();expect(page.locator('.current').get_by_text('Contactez les secours et suivez leurs consignes. Aucun geste spécifique n’est proposé.')).to_be_visible()
-            page.get_by_role('button',name='Nouvelle session').click();expect(page.get_by_label('Message')).to_be_enabled()
-            page.wait_for_function('navigator.serviceWorker.controller !== null');assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            assert page.evaluate("caches.keys().then(async keys=>{let all=[];for(const k of keys){all.push(...await (await caches.open(k)).keys())};return all.every(r=>!r.url.includes('/api/'))})")
-            assert not errors, errors
-            browser.close()
-        print('PASS: Chromium mobile viewport; full path; confirmation; pause/resume; unsupported scenario; reset; PWA service worker; no API cache; no JS errors; no horizontal overflow.')
-    finally:
-        proc.terminate();proc.wait(timeout=10)
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+URL = 'http://127.0.0.1:8765'
+DESCRIPTION = 'Un adulte saigne abondamment du bras'
+CHANGE = 'La situation a changé'
+
+
+def exercise(page):
+    current = page.locator('.current')
+    message = page.get_by_label('Message')
+
+    def button(label):
+        return page.get_by_role('button', name=label, exact=True)
+
+    def send(text):
+        message.fill(text)
+        button('Envoyer').click()
+
+    def check_step(node):
+        expect(current).to_contain_text(f'{node} · 0.2-demo · brouillon')
+
+    def reach_object():
+        send(DESCRIPTION)
+        for node in ['scene', 'adult', 'breathing', 'wound']:
+            check_step(node)
+            button('Oui').click()
+        check_step('object')
+
+    page.goto(URL)
+    expect(page.get_by_text('Simulation uniquement')).to_be_visible()
+    expect(message).to_be_enabled()
+    expect(page.get_by_text('141 · SAMU')).to_be_visible()
+    expect(message).to_be_in_viewport()
+    page.screenshot(path=str(ROOT / 'docs/ui-start.png'), full_page=True)
+    send(DESCRIPTION)
+    check_step('scene')
+    expect(page.locator('.contact')).to_contain_text('Simulez l’appel aux secours')
+    send('oui')
+    expect(current).to_contain_text('Interprétation proposée')
+    expect(current).to_contain_text('La scène est-elle sûre pour vous ?')
+    button('Confirmer').click()
+    for node in ['adult', 'breathing', 'wound', 'object']:
+        check_step(node)
+        button('Oui').click()
+    check_step('pressure')
+    expect(button(CHANGE)).to_be_enabled()
+    page.screenshot(path=str(ROOT / 'docs/ui-guidance.png'), full_page=True)
+    button('Simuler l’appel / suspendre').click()
+    expect(current).to_contain_text('le guidage est suspendu')
+    expect(page.locator('.instruction')).to_have_count(0)
+    expect(button(CHANGE)).to_have_count(0)
+    button('Reprendre sans guidage professionnel').click()
+    send('Il ne respire plus')
+    expect(current).to_contain_text('Aucun geste spécifique')
+    button('Nouvelle session').click()
+    expect(message).to_be_enabled()
+
+    # Audit regression: the preceding checks no longer qualify this user for a gesture.
+    reach_object()
+    message.fill('Il ne respire plus')
+    expect(button('Oui')).to_be_disabled()
+    button('Envoyer').click()
+    check_step('refer')
+    expect(button('Oui')).to_have_count(0)
+    expect(button('Suite')).to_have_count(0)
+    button(CHANGE).click()
+    expect(current).to_contain_text('Décrivez la situation actuelle')
+    send(DESCRIPTION)
+    button('Je ne sais pas').click()
+    expect(current).to_contain_text('Réponse incertaine')
+    button('Je ne sais pas').click()
+    check_step('refer')
+    button(CHANGE).click()
+
+    # Delay a committed instruction so the change must recover from HTTP 409.
+    reach_object()
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = async (path, opts={}) => {
+            const response = await original(path, opts);
+            if (opts.body && JSON.parse(opts.body).action === 'yes') {
+                window.fetch = original;
+                await new Promise(resolve => {window.releaseInstruction = resolve;});
+            }
+            return response;
+        };
+    }""")
+    button('Oui').click()
+    page.wait_for_function("typeof window.releaseInstruction === 'function'")
+    button(CHANGE).click()
+    expect(current).to_contain_text('Décrivez la situation actuelle')
+    page.evaluate('window.releaseInstruction()')
+    send(DESCRIPTION)
+    check_step('scene')
+    expect(button('Suite')).to_have_count(0)
+
+    for node in ['scene', 'adult', 'breathing', 'wound', 'object']:
+        check_step(node)
+        button('Oui').click()
+    check_step('pressure')
+    send('La situation a changé')
+    check_step('refer')
+    expect(button('Suite')).to_have_count(0)
+
+    page.wait_for_function('navigator.serviceWorker.controller !== null')
+    assert page.evaluate("""async () => {
+        for (const key of await caches.keys()) {
+            const entries = await (await caches.open(key)).keys();
+            if (entries.some(r => r.url.includes('/api/'))) return false;
+        }
+        return true;
+    }""")
+    page.context.set_offline(True)
+    page.reload()
+    expect(page.get_by_role('alert')).to_be_visible()
+    expect(message).to_have_count(0)
+    page.context.set_offline(False)
+    button('Nouvelle session').click()
+    expect(message).to_be_enabled()
+    expect(page.locator('footer')).to_contain_text('fixture')
+    for width in (320, 360, 390):
+        page.set_viewport_size({'width': width, 'height': 740})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        expect(message).to_be_in_viewport()
+
+
+def main():
+    env = {
+        **os.environ,
+        'PYTHONPATH': str(ROOT / 'backend'),
+        'APP_MODE': 'demo',
+        'CLASSIFIER': 'fixture',
+        'GRAPH_ENGINE': 'python',
+        'PROTOCOL_REPOSITORY': 'json',
+    }
+    with open(ROOT / 'docs/browser-server.log', 'w') as log:
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                '-m',
+                'uvicorn',
+                'app.main:app',
+                '--host',
+                '127.0.0.1',
+                '--port',
+                '8765',
+                '--no-access-log',
+            ],
+            cwd=ROOT,
+            env=env,
+            stdout=log,
+            stderr=log,
+        )
+        try:
+            for _ in range(60):
+                if proc.poll() is not None:
+                    raise RuntimeError('Local simulation server exited')
+                try:
+                    with urllib.request.urlopen(URL + '/api/health', timeout=1) as r:
+                        if r.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.15)
+            else:
+                raise RuntimeError('API not started')
+            with sync_playwright() as p:
+                executable = (
+                    shutil.which('chromium')
+                    or shutil.which('chromium-browser')
+                    or shutil.which('google-chrome')
+                )
+                browser = p.chromium.launch(executable_path=executable, headless=True)
+                page = browser.new_page(
+                    viewport={'width': 390, 'height': 844},
+                    device_scale_factor=1,
+                    is_mobile=True,
+                    has_touch=True,
+                )
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                exercise(page)
+                assert not errors, errors
+                browser.close()
+            print(
+                'PASS: mobile PWA, referral, change, confirmation, pause, stale response, reconnect.'
+            )
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+if __name__ == '__main__':
+    main()

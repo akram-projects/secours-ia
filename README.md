@@ -4,6 +4,18 @@ Prototype académique **strictement réservé aux simulations fictives**. Ne pas
 
 Équipe 18 : Akram Elassri, Mohamed Anas Charkaoui, Atae Ahmadoun, ABOUBAKARI Nour-Islam.
 
+## Changements du protocole de simulation 0.2-demo
+
+**Mise à jour Qdrant.** Après reconstruction de l’application, relancer l’ingestion de la section 1. Les neuf fiches de cette version ont de nouveaux identifiants. Un serveur qui ne contient que les fiches de la version précédente provoque une pause de sécurité. Le mode JSON lit directement le fichier du dépôt.
+
+- La question initiale contient un rappel de l’alerte. Le bouton d’appel reste une simulation.
+- « La situation a changé » annule les réponses et confirmations en cours et ramène à une description vierge, même pendant le traitement d’un message. La pause reste prioritaire.
+- Lors d’une question, le classificateur peut signaler un changement par `changed`. Les formulations de changement connues sont également interceptées localement. Un changement, un texte non reconnu hors des hésitations prévues ou un désaccord avec une réponse simple entraîne l’orientation terminale. Une panne de classification impose une nouvelle évaluation.
+- Une hésitation simple permet au plus une clarification par étape dans cet exercice. Une nouvelle hésitation à la même étape déclenche l’orientation. À la question de surveillance, l’orientation est immédiate. La limite figure dans `safety.max_clarifications`. Il s’agit d’un choix de simulation à faire valider.
+- Pendant une consigne ou une confirmation, tout nouveau message interrompt le parcours. Seuls les boutons permettent de continuer. Une confirmation présente de nouveau la question vérifiée.
+
+Les règles linguistiques couvrent un ensemble limité de formulations françaises. Le modèle peut encore mal interpréter un message. Le parcours, ses critères d’arrêt et les coordonnées des secours nécessitent une validation professionnelle avant tout usage réel.
+
 ## 1. Lancement recommandé — Docker + Groq
 
 Prérequis : Docker Desktop / Engine et Compose v2, connexion Internet, compte Groq. Aucun modèle LLM local à télécharger. Créer une clé sur https://console.groq.com/keys et vérifier le quota disponible. Activer si possible Zero Data Retention dans les réglages Groq ; cela ne rend pas l'inférence locale.
@@ -24,7 +36,7 @@ Les valeurs entre chevrons sont à remplacer, pas à copier littéralement. Pour
 ```bash
 docker compose up -d --build qdrant api
 docker compose ps
-docker compose --profile tools run --rm seed
+docker compose --profile tools run --build --rm seed
 ```
 
 Si l'ingestion échoue parce que Qdrant démarre encore, attendre quelques secondes et relancer `seed`. Cette commande est idempotente pour la même version. Ouvrir **http://127.0.0.1:8000** ; documentation API : `/docs`. Le serveur est lié au loopback, pas exposé au réseau public. Lancer la recette intégrée (aucun Python hôte nécessaire) :
@@ -105,7 +117,7 @@ Les deux scripts navigateur lancent leur propre serveur local sur le port 8765 ;
 
 - `GET /api/health` : configuration active, pas un test de disponibilité des dépendances.
 - `POST /api/sessions` : création ; `GET /api/sessions/{id}` : état ; `DELETE` sur la même route : suppression.
-- `POST /api/sessions/{id}/turn` : `{revision, action, text}`, retour 409 si révision obsolète ou transition interdite.
+- `POST /api/sessions/{id}/turn` accepte `{revision, action, text}`. La liste `options` inclut désormais `message` pour autoriser la saisie et `change` pour abandonner l’évaluation courante. Le serveur retourne 409 si la révision est obsolète ou la transition interdite.
 
 `backend/app/` : API, modèle, référentiel et workflow ; `backend/data/` : protocole de simulation ; `frontend/public/` : UI et shell PWA ; `tests/`, `scripts/` : tests ; `docs/` : bilan et recette. La clé de session temporaire ne doit pas être partagée.
 

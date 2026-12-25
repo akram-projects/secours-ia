@@ -1,64 +1,167 @@
-import json, uuid
+import uuid
 from typing import Literal
-from pydantic import BaseModel, ConfigDict
+
 import httpx
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from .config import ROOT
 
 COLLECTION = 'first_aid_sprint1'
-class Node(BaseModel):
+
+
+class ProtocolModel(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
-    kind: Literal['question','instruction','terminal']
+
+
+class Node(ProtocolModel):
+    kind: Literal['question', 'instruction', 'terminal']
     text: str
+    contact: str | None = None
     yes: str | None = None
     no: str | None = None
     unknown: str | None = None
     next: str | None = None
 
-class Protocol(BaseModel):
-    model_config = ConfigDict(extra='forbid', frozen=True)
-    id: str; version: str; language: Literal['fr']; approval: Literal['draft_simulation_only']; source: str; scope: str; entry: str
-    nodes: dict[str,Node]
+    def targets(self):
+        return tuple(t for t in (self.yes, self.no, self.unknown, self.next) if t is not None)
 
+
+class SafetyRules(ProtocolModel):
+    required_checks: tuple[str, ...] = Field(min_length=1)
+    referral: str
+    max_clarifications: int = Field(strict=True, ge=0, le=1)
+
+
+class Protocol(ProtocolModel):
+    id: str
+    version: str
+    language: Literal['fr']
+    approval: Literal['draft_simulation_only']
+    source: str
+    scope: str
+    entry: str
+    safety: SafetyRules
+    nodes: dict[str, Node]
+
+    @model_validator(mode='after')
     def verify(self):
-        assert self.entry in self.nodes
+        if not all(value.strip() for value in (self.id, self.version, self.source, self.scope)):
+            raise ValueError('Métadonnées du protocole incomplètes')
+
+        referral = self.safety.referral
+        if referral not in self.nodes or self.nodes[referral].kind != 'terminal':
+            raise ValueError('Orientation terminale requise')
+        checks = self.safety.required_checks
+        if self.entry != checks[0] or self.entry not in self.nodes:
+            raise ValueError('Évaluation initiale manquante')
+        if not (self.nodes[self.entry].contact or '').strip():
+            raise ValueError('Rappel des secours requis à l’entrée')
+
         for key, node in self.nodes.items():
-            assert node.text.strip()
+            if not key.strip() or key == 'intake' or not node.text.strip():
+                raise ValueError(f'Fiche vide ou identifiant réservé ({key})')
+            if node.contact is not None and key != self.entry:
+                raise ValueError(f'Rappel inattendu ({key})')
+            if any(target not in self.nodes for target in node.targets()):
+                raise ValueError(f'Destination inconnue ({key})')
             if node.kind == 'question':
-                assert all(x in self.nodes for x in (node.yes,node.no,node.unknown)) and node.next is None
+                if (
+                    node.yes in (None, key, node.no)
+                    or node.no != referral
+                    or node.unknown not in (key, referral)
+                    or node.next is not None
+                ):
+                    raise ValueError(f'Transitions de question invalides ({key})')
             elif node.kind == 'instruction':
-                assert node.next in self.nodes and not any((node.yes,node.no,node.unknown))
-            else: assert not any((node.yes,node.no,node.unknown,node.next))
-        reachable = set(); todo = [self.entry]
+                if node.next is None or len(node.targets()) != 1:
+                    raise ValueError(f'Transition de consigne invalide ({key})')
+            elif node.targets():
+                raise ValueError(f'Orientation non terminale ({key})')
+
+        # The first instruction must follow every declared check, in order.
+        expected = self.entry
+        for key in checks:
+            if key != expected or self.nodes[key].kind != 'question':
+                raise ValueError(f'Étape obligatoire contournée ({key})')
+            expected = self.nodes[key].yes
+        if self.nodes[expected].kind != 'instruction':
+            raise ValueError('La séquence des vérifications est incomplète')
+
+        reachable = set()
+        todo = [self.entry]
         while todo:
             key = todo.pop()
-            if key in reachable: continue
-            reachable.add(key); node = self.nodes[key]
-            todo.extend(x for x in (node.yes,node.no,node.unknown,node.next) if x)
-        assert reachable == set(self.nodes)
+            if key not in reachable:
+                reachable.add(key)
+                todo.extend(self.nodes[key].targets())
+        # A monitoring loop must ask a question before giving more instructions.
+        for key in self.nodes:
+            chain = set()
+            while self.nodes[key].kind == 'instruction':
+                if key in chain:
+                    raise ValueError('Boucle de consignes sans réévaluation')
+                chain.add(key)
+                key = self.nodes[key].next
+        if reachable != set(self.nodes):
+            raise ValueError('Fiche inaccessible')
         return self
 
+
 def load_protocol():
-    return Protocol.model_validate_json((ROOT/'data/protocol.json').read_text()).verify()
+    return Protocol.model_validate_json((ROOT / 'data/protocol.json').read_text(encoding='utf-8'))
+
 
 def point_id(protocol, node_id):
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f'{protocol.id}/{protocol.version}/{protocol.language}/{node_id}'))
+    name = f'{protocol.id}/{protocol.version}/{protocol.language}/{node_id}'
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+
 
 def payload(protocol, node_id):
-    n=protocol.nodes[node_id]
-    return dict(protocol_id=protocol.id, version=protocol.version, language=protocol.language, approval=protocol.approval, source=protocol.source, node_id=node_id, kind=n.kind, text=n.text)
+    node = protocol.nodes[node_id]
+    record = {
+        'protocol_id': protocol.id,
+        'version': protocol.version,
+        'language': protocol.language,
+        'approval': protocol.approval,
+        'source': protocol.source,
+        'node_id': node_id,
+        'kind': node.kind,
+        'text': node.text,
+    }
+    if node.contact is not None:
+        record['contact'] = node.contact
+    return record
+
+
+def verified_record(protocol, node_id, result):
+    expected = payload(protocol, node_id)
+    if result.get('id') != point_id(protocol, node_id) or result.get('payload') != expected:
+        raise ValueError(f'Point non conforme au manifeste local ({node_id})')
+    return result['payload']
+
 
 class JsonRepository:
-    def __init__(self, protocol): self.protocol=protocol
-    async def get(self, node_id): return payload(self.protocol,node_id)
+    def __init__(self, protocol):
+        self.protocol = protocol
+
+    async def get(self, node_id):
+        return payload(self.protocol, node_id)
+
 
 class QdrantRepository:
     def __init__(self, protocol, url, key='', transport=None):
-        self.protocol=protocol; self.url=url.rstrip('/'); self.headers={'api-key':key} if key else {}; self.transport=transport
+        self.protocol = protocol
+        self.url = url.rstrip('/')
+        self.headers = {'api-key': key} if key else {}
+        self.transport = transport
+
     async def get(self, node_id):
-        pid=point_id(self.protocol,node_id)
-        async with httpx.AsyncClient(timeout=5, transport=self.transport, trust_env=False) as c:
-            r=await c.get(f'{self.url}/collections/{COLLECTION}/points/{pid}',headers=self.headers); r.raise_for_status()
-            result=r.json()['result']
-        if str(result['id']) != pid or result['payload'] != payload(self.protocol,node_id):
-            raise ValueError('Point non conforme au manifeste local')
-        return result['payload']
+        pid = point_id(self.protocol, node_id)
+        async with httpx.AsyncClient(
+            timeout=5, transport=self.transport, trust_env=False
+        ) as client:
+            response = await client.get(
+                f'{self.url}/collections/{COLLECTION}/points/{pid}', headers=self.headers
+            )
+            response.raise_for_status()
+            return verified_record(self.protocol, node_id, response.json()['result'])
