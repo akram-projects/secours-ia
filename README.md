@@ -39,9 +39,3 @@ La deuxième commande charge et vérifie **9 fiches**. Si Qdrant démarre encore
 Ouvrez **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Tapez `oui` pour tester la confirmation ou utilisez les boutons.
 
 En cas de problème, consultez [l’état des services](http://127.0.0.1:8000/api/health/ready). Pour arrêter la démo en conservant les fiches, exécutez `docker compose down`.
-
-## Documentation
-
-- [Bilan du sprint 1](docs/BILAN_SPRINT1.md) — réalisations, architecture, résultats et limites.
-- [Guide de développement](docs/DEVELOPPEMENT.md) — lancement sans Docker et tests automatisés.
-- [API interactive](http://127.0.0.1:8000/docs) — disponible quand le serveur est lancé.
