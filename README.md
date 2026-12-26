@@ -39,14 +39,21 @@ docker compose ps
 docker compose --profile tools run --build --rm seed
 ```
 
-Si l'ingestion échoue parce que Qdrant démarre encore, attendre quelques secondes et relancer `seed`. Cette commande est idempotente pour la même version. Ouvrir **http://127.0.0.1:8000** ; documentation API : `/docs`. Le serveur est lié au loopback, pas exposé au réseau public. Lancer la recette intégrée (aucun Python hôte nécessaire) :
+Si Qdrant démarre encore, attendre quelques secondes et relancer `seed`. Cette opération est idempotente pour une même version. Ouvrir **http://127.0.0.1:8000**. La documentation interactive se trouve sur `/docs`. Le port de l’API est publié uniquement sur la boucle locale.
+
+### Vérification manuelle avec Groq
+
+Pour un premier essai, une seule classification fictive suffit. Après l’ingestion, exécuter depuis le dossier du projet
 
 ```bash
 docker compose exec api python scripts/live_smoke.py --url http://127.0.0.1:8000
-docker compose exec api python scripts/evaluate_groq.py
 ```
 
-Le premier script fait un vrai appel Groq et vérifie les transitions LangGraph, les fiches Qdrant, la pause/reprise et la suppression de session. Le second effectue 12 appels fictifs espacés de 7 s par défaut ; il indique les classifications attendues, obtenues et la latence. Il retourne un code non nul en cas d'écart. Ce petit corpus n'est pas une validation médicale. Vérifier les limites de l'organisation avant exécution ; utiliser les boutons Oui/Non pour éviter des appels inutiles. En cas de 429, attendre le rétablissement du quota, sans boucle de retry automatique. Consulter les journaux avec `docker compose logs api qdrant` (ne pas partager de secrets). `docker compose down` arrête le projet en conservant le volume Qdrant ; `down -v` le supprime.
+Avec Podman Compose, remplacer `docker compose` par `podman-compose`. Le script envoie un seul texte à l’API, puis utilise les boutons pour vérifier les transitions LangGraph, les fiches Qdrant, la pause et la reprise. Il supprime ensuite la session. Le résultat attendu commence par `PASS: live integration path`. Le contrôle `/api/health/ready` peut aider à identifier une dépendance indisponible.
+
+L’évaluation de 12 exemples avec `docker compose exec api python scripts/evaluate_groq.py` est facultative. Elle espace les requêtes de sept secondes par défaut. Vérifier les quotas avant de la lancer. En cas de réponse 429, attendre le rétablissement du quota. Ces essais ne valent pas validation médicale.
+
+La commande `docker compose down` conserve le volume Qdrant.
 
 ## 2. Démarrage sans Docker et sans clé (mode de test)
 
@@ -124,13 +131,12 @@ La limitation du débit, la persistance SQLite, la reprise durable, le GPS, le v
 
 ```bash
 python -m pytest -q
-npm --prefix frontend run build
 # Installer Chromium au besoin : python -m playwright install chromium
 python scripts/browser_smoke.py
 python scripts/browser_live.py
 ```
 
-Pour exécuter aussi les tests LangGraph, installer `backend/requirements.txt` et `backend/requirements-test.txt`. Les tests n’exigent aucune clé. Les deux scripts navigateur utilisent le classificateur local. `browser_smoke.py` intercepte les requêtes dans Playwright pour les transmettre à FastAPI en mémoire. `browser_live.py` lance Uvicorn sur le port 8765 et vérifie aussi le service worker, la coupure réseau et la reconnexion. Les captures sont écrites dans `playwright-report/`. Les résultats de recette antérieurs dans `docs/` concernent l’ancienne interface.
+Pour exécuter aussi les tests LangGraph, installer `backend/requirements.txt` et `backend/requirements-test.txt`. Le test `tests/test_stack.py` utilise le vrai moteur LangGraph et simule les échanges HTTP de Groq et Qdrant, y compris une panne suivie d’une reprise. Les tests n’exigent aucune clé. Les deux scripts navigateur utilisent le classificateur local. `browser_smoke.py` intercepte les requêtes dans Playwright pour les transmettre à FastAPI en mémoire. `browser_live.py` lance Uvicorn sur le port 8765 et vérifie aussi le service worker, la coupure réseau et la reconnexion. Les captures sont écrites dans `playwright-report/`. Les résultats de recette antérieurs dans `docs/` concernent l’ancienne interface.
 
 ## 6. API
 
