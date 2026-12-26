@@ -1,5 +1,6 @@
 """Chrome end-to-end safety checks using the local FastAPI simulation only."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -19,6 +20,7 @@ CHANGE = 'La situation a changé'
 
 def exercise(page):
     REPORT.mkdir(exist_ok=True)
+    protocol = json.loads((ROOT / 'backend/data/protocol.json').read_text(encoding='utf-8'))
     current = page.locator('.current')
     message = page.get_by_label('Message')
 
@@ -30,7 +32,9 @@ def exercise(page):
         button('Envoyer').click()
 
     def check_step(node):
-        expect(current).to_contain_text(f'{node} · 0.2-demo · brouillon')
+        expect(current.get_by_role('heading')).to_have_text(protocol['nodes'][node]['text'])
+        expect(current).not_to_contain_text(protocol['version'])
+        expect(page.locator('footer .reference')).to_be_hidden()
 
     def reach_object():
         send(DESCRIPTION)
@@ -57,13 +61,11 @@ def exercise(page):
         )
 
     page.goto(URL)
-    expect(page.get_by_text('Simulation uniquement')).to_be_visible()
+    expect(page.get_by_text('Démo', exact=True)).to_be_visible()
+    expect(page.get_by_text('Simulation uniquement')).to_have_count(0)
+    expect(page.locator('#privacy')).to_be_visible()
     expect(message).to_be_enabled()
-    numbers = page.locator('footer summary')
-    numbers.click()
-    expect(page.get_by_text('141 · SAMU')).to_be_visible()
-    numbers.click()
-    page.evaluate('window.scrollTo(0, 0)')
+    about = page.locator('footer summary')
     for width in (320, 360, 390, 1024):
         page.set_viewport_size({'width': width, 'height': 740})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -72,15 +74,21 @@ def exercise(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     expect(message).to_be_in_viewport()
     page.screenshot(path=str(REPORT / 'ui-start.png'), full_page=True)
-    page.get_by_role('button', name='Exemple fictif').click()
+    button('Essayer un exemple').click()
     expect(message).to_have_value(DESCRIPTION)
     message.press('Enter')
     check_step('scene')
     expect(page.locator('.contact')).to_contain_text('Simulez l’appel aux secours')
+    about.click()
+    reference = page.locator('footer .reference')
+    expect(reference).to_be_visible()
+    expect(reference).to_contain_text(protocol['version'])
+    expect(reference).to_contain_text('Étape scene')
+    expect(page.get_by_text('141 (SAMU)', exact=False)).to_be_visible()
+    about.click()
     send('oui')
-    expect(current).to_contain_text('Interprétation proposée')
     expect(current).to_contain_text('La scène est-elle sûre pour vous ?')
-    button('Confirmer').click()
+    button('Confirmer « Oui »').click()
     for node in ['adult', 'breathing', 'wound', 'object']:
         check_step(node)
         button('Oui').click()
@@ -96,6 +104,13 @@ def exercise(page):
     expect(current).to_contain_text('Aucun geste spécifique')
     button('Nouvelle session').click()
     expect(message).to_be_enabled()
+
+    send(DESCRIPTION)
+    check_step('scene')
+    button('Non').click()
+    check_step('refer')
+    expect(message).to_have_count(0)
+    button(CHANGE).click()
 
     # Audit regression: the preceding checks no longer qualify this user for a gesture.
     reach_object()
@@ -163,7 +178,7 @@ def exercise_pwa(page):
     page.context.set_offline(False)
     page.get_by_role('button', name='Réessayer').click()
     expect(message).to_be_enabled()
-    expect(page.get_by_text('Simulation uniquement')).to_be_visible()
+    expect(page.get_by_text('Démo', exact=True)).to_be_visible()
 
 
 def main():

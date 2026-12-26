@@ -5,7 +5,7 @@ Tout test doit utiliser des cas fictifs. Aucun appel d'urgence réel. Ne pas pub
 ### Vérification rapide du sprint 1
 
 1. Lancer la démo locale [sans clé](../README.md#2-démarrage-sans-docker-et-sans-clé-mode-de-test). À 360 pixels de large, vérifier que le champ et le bouton « Simuler l’appel » sont visibles dès l’ouverture.
-2. Toucher « Exemple fictif ». Vérifier que le texte reste modifiable jusqu’à l’envoi. Saisir « oui » à la première question et confirmer. Répondre avec les boutons jusqu’à la première consigne. Vérifier sa version `0.2-demo`.
+2. Toucher « Essayer un exemple ». Vérifier que le texte reste modifiable jusqu’à l’envoi. Saisir « oui » à la première question et confirmer. Répondre avec les boutons jusqu’à la première consigne. Ouvrir « À propos de SecoursIA » pour vérifier la version `0.2-demo` de la fiche.
 3. Choisir « La situation a changé ». L’ancienne consigne doit disparaître et le champ de description doit revenir. Simuler l’appel puis reprendre. Vérifier que le parcours repart de la description.
 4. Lancer `python scripts/browser_live.py` avec Chromium installé pour vérifier le cache et le retour en ligne. Les captures de contrôle se trouvent dans `playwright-report/`.
 

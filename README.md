@@ -67,7 +67,7 @@ python -m pip install -r backend/requirements-demo.txt -r backend/requirements-t
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Ouvrir **http://127.0.0.1:8000**. Sélectionner « Exemple fictif » pour remplir le champ, puis « Envoyer ». Le double de test comprend les formulations définies dans `classifier.py`. « Simuler l’appel » suspend le guidage. La reprise demande une nouvelle description. Un rechargement de page crée une nouvelle session.
+Ouvrir **http://127.0.0.1:8000**. Sélectionner « Essayer un exemple » pour remplir le champ, puis « Envoyer ». Le double de test comprend les formulations définies dans `classifier.py`. « Simuler l’appel » suspend le guidage. La reprise demande une nouvelle description. Un rechargement de page crée une nouvelle session.
 
 Les modules JavaScript et la feuille de style sont servis tels quels. Pour reconstruire les bibliothèques React avec Node 22, exécuter `npm --prefix frontend ci` puis `npm --prefix frontend run build`. Le conteneur utilise le même fichier de verrouillage.
 
@@ -119,7 +119,7 @@ L'API possède un réseau privé et une interface réseau sortante ; Qdrant et `
 
 Groq reçoit un schéma JSON strict adapté à l'étape, mais une classe syntaxiquement valide peut être sémantiquement fausse. Les réponses libres Oui/Non demandent confirmation ; les boutons sont déterministes. Une panne du fournisseur ne déclenche ni basculement silencieux vers un autre modèle ni génération médicale. Le délai réseau est borné et les erreurs ne sont pas renvoyées brutes au client. Le référentiel est comparé au manifeste local, sans recherche sémantique pendant une intervention. BGE-M3 et recherche hybride documentaire ne sont pas implémentés dans ce sprint.
 
-Dans `frontend/public/`, `app.js` compose l’écran, `components.js` affiche les contrôles, `useSession.js` gère la session et `api.js` traite les requêtes et les conflits. L’interface montre uniquement la fiche courante. Les huit dernières réponses au maximum restent en mémoire dans l’onglet et disparaissent lors d’une interruption manuelle. Le service worker ne met en cache que les fichiers statiques. Une connexion au serveur est nécessaire pour le guidage.
+Dans `frontend/public/`, `app.js` compose l’écran, `components.js` affiche les contrôles, `useSession.js` gère la session et `api.js` traite les requêtes et les conflits. L’interface montre uniquement la fiche courante. Son identifiant, sa version et son étape figurent dans « À propos de SecoursIA ». Les huit dernières réponses au maximum restent en mémoire dans l’onglet et disparaissent lors d’une interruption manuelle. Le service worker ne met en cache que les fichiers statiques. Une connexion au serveur est nécessaire pour le guidage.
 
 Un seul processus conserve au maximum 500 sessions en mémoire. Une session expire une heure après sa création ou son dernier tour enregistré. Une consultation ne prolonge pas ce délai. Un redémarrage du serveur efface les sessions. Le serveur ne garde que le dernier état et sa vue, sans historique du texte saisi.
 

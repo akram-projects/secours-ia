@@ -1,11 +1,11 @@
 import {useSession} from './useSession.js';
-import {Header, Warning, Current, Responses, Recent} from './components.js';
+import {Header, Current, Responses, Recent, Footer} from './components.js';
 
 const h = React.createElement;
 
 function App() {
   const session = useSession();
-  const {view, health, busy, error, replies, start} = session;
+  const {view, busy, error, replies, start} = session;
   const current = React.useRef(null);
 
   React.useEffect(() => {
@@ -18,7 +18,6 @@ function App() {
   return h(React.Fragment, null,
     h(Header, session),
     h('main', null,
-      h(Warning, {cloud: health?.classifier === 'groq', welcome: !busy && view?.revision === 0}),
       h('section', {className: 'panel', 'aria-label': 'Conversation'},
         h('div', {ref: current, tabIndex: -1, 'aria-live': 'polite', 'aria-atomic': true},
           busy && h('p', {className: 'loading'}, busy === 'start' ? 'Connexion…' : 'Traitement…'),
@@ -27,12 +26,7 @@ function App() {
         error && h('button', {className: 'primary', onClick: start}, 'Réessayer'),
         !busy && view && h(Responses, {...session, key: view.revision}),
         !busy && view && h(Recent, {replies}))),
-    h('footer', null,
-      h('details', null, h('summary', null, 'Numéros indicatifs · Aucun appel réel'),
-        h('p', null, 'Numéros à vérifier avant déploiement.'),
-        h('div', {className: 'numbers'}, h('span', null, '141 · SAMU'),
-          h('span', null, '15 · Protection civile'), h('span', null, '112 · Mobile'))),
-      h('small', null, 'Équipe 18 · Simulation adulte')));
+    h(Footer, {record: busy ? null : view?.record}));
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
