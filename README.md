@@ -94,11 +94,31 @@ Dans un second terminal (même environnement Python) : `python scripts/live_smok
 
 ## 4. Architecture et limites
 
-PWA → FastAPI → LangGraph (interpréter, transition, restitution) → Groq pour la classification, Qdrant pour la lecture exacte. L'API possède un réseau privé et une interface réseau sortante ; Qdrant et `seed` restent uniquement sur le réseau privé. Ce réseau sortant n'est pas une liste blanche de domaines. La clé Groq est côté serveur uniquement. Le modèle ne reçoit que l'étape, la question et le texte libre fictif ; ni identifiant de session ni coordonnées ne sont ajoutés au corps de requête. Le texte libre peut néanmoins contenir des données personnelles : la consigne de simulation ne constitue pas une anonymisation technique. Aucun usage réel n'est autorisé.
+La PWA React envoie un tour à FastAPI. Le serveur vérifie la révision et l’action avant de lancer le traitement. Les deux moteurs exécutent les mêmes étapes, dans le même ordre.
+
+1. **Interprétation** — seul le texte libre peut faire appel au classificateur. Les boutons suivent une transition déterministe.
+2. **Décision** — les règles lisent les branches du protocole versionné dans `backend/data/protocol.json`.
+3. **Restitution** — le serveur compare la fiche reçue au contenu attendu avant de publier le nouvel état.
+
+| Modules de `backend/app/` | Rôle |
+| --- | --- |
+| `main.py`, `config.py` | Assemblage, configuration, cycle de vie et en-têtes HTTP |
+| `api.py`, `models.py` | Routes, schémas Pydantic et erreurs publiques |
+| `sessions.py` | Réservations, révisions, expiration et suppression |
+| `workflow.py`, `decisions.py` | Exécution Python ou LangGraph et règles de transition |
+| `classifier.py`, `http_client.py` | Classification et connexions HTTP réutilisées par fournisseur |
+| `protocol.py`, `seed.py` | Validation, lecture exacte et ingestion des fiches |
+| `health.py` | Vérifications indépendantes des dépendances |
+
+L'API possède un réseau privé et une interface réseau sortante ; Qdrant et `seed` restent uniquement sur le réseau privé. Ce réseau sortant n'est pas une liste blanche de domaines. La clé Groq est côté serveur uniquement. Le modèle ne reçoit que l'étape, la question et le texte libre fictif ; ni identifiant de session ni coordonnées ne sont ajoutés au corps de requête. Le texte libre peut néanmoins contenir des données personnelles : la consigne de simulation ne constitue pas une anonymisation technique. Aucun usage réel n'est autorisé.
 
 Groq reçoit un schéma JSON strict adapté à l'étape, mais une classe syntaxiquement valide peut être sémantiquement fausse. Les réponses libres Oui/Non demandent confirmation ; les boutons sont déterministes. Une panne du fournisseur ne déclenche ni basculement silencieux vers un autre modèle ni génération médicale. Le délai réseau est borné et les erreurs ne sont pas renvoyées brutes au client. Le référentiel est comparé au manifeste local, sans recherche sémantique pendant une intervention. BGE-M3 et recherche hybride documentaire ne sont pas implémentés dans ce sprint.
 
-Les sessions sont temporaires en mémoire (500 maximum, expiration après une heure sur accès, un seul processus). Une transition prend un instantané et ne peut écrire si la révision a changé entre-temps. Une suspension peut donc invalider une réponse en cours ; le navigateur ignore également les réponses tardives. Des requêtes concurrentes peuvent cependant encore consommer des appels Groq avant le rejet de leur résultat. La limitation du débit, la persistance SQLite, la reprise durable, le GPS, le vrai appel natif, le bilan, les autres protocoles, la voix et le multilinguisme restent à réaliser. Ne pas exposer cette démo sur Internet.
+Un seul processus conserve au maximum 500 sessions en mémoire. Une session expire une heure après sa création ou son dernier tour enregistré. Une consultation ne prolonge pas ce délai. Un redémarrage du serveur efface les sessions. Le serveur ne garde que le dernier état et sa vue, sans historique du texte saisi.
+
+Un tour réserve sa révision avant tout appel externe. Un doublon concurrent est refusé immédiatement. Le changement de situation peut interrompre une réponse et la pause est prioritaire sur les deux. Un appel déjà lancé peut se terminer, mais son résultat ne peut plus écraser l’état courant. La suppression et l’expiration invalident aussi les réponses tardives.
+
+La limitation du débit, la persistance SQLite, la reprise durable, le GPS, le vrai appel natif, le bilan, les autres protocoles, la voix et le multilinguisme restent à réaliser. Ne pas exposer cette démo sur Internet.
 
 ## 5. Tests et recette
 
@@ -113,12 +133,31 @@ python scripts/browser_live.py
 
 Les deux scripts navigateur lancent leur propre serveur local sur le port 8765 ; `browser_smoke.py` utilise un pont HTTP et ne teste pas le service worker, `browser_live.py` utilise le vrai navigateur HTTP. Les tests unitaires/API n'ont pas besoin d'une clé, même si `.env` existe. Les résultats obtenus dans le sandbox sont dans `docs/`. Voir `docs/BILAN_SPRINT1.md` et `docs/RECETTE.md` pour les contrôles restant à exécuter.
 
-## 6. Routes et structure
+## 6. API
 
-- `GET /api/health` : configuration active, pas un test de disponibilité des dépendances.
-- `POST /api/sessions` : création ; `GET /api/sessions/{id}` : état ; `DELETE` sur la même route : suppression.
-- `POST /api/sessions/{id}/turn` accepte `{revision, action, text}`. La liste `options` inclut désormais `message` pour autoriser la saisie et `change` pour abandonner l’évaluation courante. Le serveur retourne 409 si la révision est obsolète ou la transition interdite.
+La documentation interactive est accessible sur `/docs`. Les réponses API portent `Cache-Control: no-store`. Le jeton de session donne accès à son état. Garder les journaux d’accès désactivés et ne pas partager les URL de session.
 
-`backend/app/` : API, modèle, référentiel et workflow ; `backend/data/` : protocole de simulation ; `frontend/public/` : UI et shell PWA ; `tests/`, `scripts/` : tests ; `docs/` : bilan et recette. La clé de session temporaire ne doit pas être partagée.
+| Route | Réponse |
+| --- | --- |
+| `GET /api/health` | 200, configuration active du processus, sans appel aux dépendances |
+| `GET /api/health/ready` | 200 si les trois contrôles réussissent, 503 sinon. Le champ `checks` détaille `classifier`, `graph` et `repository`. |
+| `POST /api/sessions` | 201, vue initiale et `session_id`. Capacité atteinte, 503 `session_capacity`. |
+| `GET /api/sessions/{token}` | 200, dernière vue enregistrée |
+| `POST /api/sessions/{token}/turn` | 200, nouvelle vue après une action autorisée |
+| `DELETE /api/sessions/{token}` | 204, même si la session a déjà disparu |
+
+La disponibilité technique reste distincte de la validation médicale (`clinical_ready: false`). Le contrôle de disponibilité exécute une pause sans session persistée, vérifie le référentiel et teste le classificateur. En mode distant il consulte le catalogue Groq sans inférence et vérifie les neuf fiches Qdrant en une requête. Chaque contrôle est limité à trois secondes.
+
+Exemple de premier tour fictif après création de session
+
+```json
+{"revision": 0, "action": "message", "text": "Un adulte saigne abondamment du bras"}
+```
+
+Reprendre la `revision` reçue et choisir uniquement une action de `options`. Le champ `text` est obligatoire pour `message` (500 caractères au maximum). L’omettre pour les boutons. La vue indique l’étape `node`, la suspension `paused`, la réponse à confirmer `pending`, un éventuel avis `notice` et la fiche vérifiée `record` si elle existe.
+
+- Une panne de classification ou de lecture peut produire une **vue HTTP 200** avec `error: true`, `record: null` et un `error_code` parmi `classifier_unavailable`, `protocol_unavailable` et `protocol_mismatch`. Le client efface la fiche précédente et suit les nouvelles options.
+- Les erreurs HTTP utilisent `{code, detail}`. Une session absente ou expirée donne 404 `session_not_found`. Un conflit donne 409 (`stale_revision`, `invalid_action` ou `turn_in_progress`). Relire l’état avant de répondre, sans rejouer automatiquement un texte sur une autre question.
+- Les entrées invalides donnent 422 `invalid_request`. Les routes inconnues, méthodes interdites et pannes imprévues donnent respectivement 404 `route_not_found`, 405 `method_not_allowed` et 500 `internal_error`. Ces erreurs ne renvoient ni saisie ni détail interne.
 
 Références : [Groq Structured Outputs](https://console.groq.com/docs/structured-outputs), [Groq données](https://console.groq.com/docs/your-data), [Groq quotas](https://console.groq.com/docs/rate-limits), [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview), [Qdrant](https://qdrant.tech/documentation/), [Croix-Rouge américaine](https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external).

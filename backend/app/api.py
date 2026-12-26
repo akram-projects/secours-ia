@@ -1,0 +1,94 @@
+"""FastAPI routes and translation of session errors to public, redacted responses."""
+
+from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as HttpError
+
+from .config import Settings
+from .health import readiness
+from .models import ApiError, CreatedSession, Health, Readiness, SessionView, Turn
+from .sessions import SessionCode, SessionError, SessionService
+
+ERRORS: dict[SessionCode, tuple[int, str]] = {
+    'session_not_found': (404, 'Session inconnue ou expirée'),
+    'session_capacity': (503, 'Capacité de démonstration atteinte'),
+    'stale_revision': (409, 'Révision obsolète. Rechargez la session.'),
+    'invalid_action': (409, 'Action non autorisée dans cet état'),
+    'turn_in_progress': (409, 'Une réponse est déjà en cours de traitement.'),
+}
+
+
+def is_api_path(path: str) -> bool:
+    return path == '/api' or path.startswith('/api/')
+
+
+def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> None:
+    router = APIRouter(prefix='/api', responses={500: {'model': ApiError}})
+
+    @app.exception_handler(HttpError)
+    async def http_error(request: Request, exc: HttpError) -> Response:
+        if not is_api_path(request.scope['path']):
+            return await http_exception_handler(request, exc)
+        code, detail = {
+            404: ('route_not_found', 'Route API inconnue.'),
+            405: ('method_not_allowed', 'Méthode non autorisée.'),
+        }.get(exc.status_code, ('http_error', 'Requête impossible à traiter.'))
+        return JSONResponse(
+            ApiError(code=code, detail=detail).model_dump(),
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(SessionError)
+    async def session_error(request: Request, exc: SessionError) -> JSONResponse:
+        status, detail = ERRORS[exc.code]
+        return JSONResponse(ApiError(code=exc.code, detail=detail).model_dump(), status_code=status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default validation payload can echo the submitted description.
+        error = ApiError(
+            code='invalid_request', detail='Requête invalide. Vérifiez les champs envoyés.'
+        )
+        return JSONResponse(error.model_dump(), status_code=422)
+
+    @router.get('/health')
+    async def health() -> Health:
+        return Health(
+            classifier=settings.classifier, graph=settings.graph, repository=settings.repository
+        )
+
+    @router.get('/health/ready', responses={503: {'model': Readiness}})
+    async def ready(response: Response) -> Readiness:
+        result = await readiness(sessions.workflow)
+        if result.status != 'ready':
+            response.status_code = 503
+        return result
+
+    @router.post('/sessions', status_code=201, responses={503: {'model': ApiError}})
+    async def start() -> CreatedSession:
+        return sessions.create()
+
+    @router.get('/sessions/{token}', responses={404: {'model': ApiError}})
+    async def get(token: str) -> SessionView:
+        return sessions.get(token)
+
+    @router.post(
+        '/sessions/{token}/turn',
+        responses={
+            404: {'model': ApiError},
+            409: {'model': ApiError},
+            422: {'model': ApiError},
+        },
+    )
+    async def turn(token: str, body: Turn) -> SessionView:
+        return await sessions.turn(token, body)
+
+    @router.delete('/sessions/{token}', status_code=204)
+    async def delete(token: str) -> Response:
+        sessions.delete(token)
+        return Response(status_code=204)
+
+    app.include_router(router)

@@ -1,85 +1,94 @@
-import asyncio, time, secrets
-from pathlib import Path
-from typing import Literal
-from fastapi import FastAPI, HTTPException, Response
+"""Wire the simulator's adapters, workflow, sessions and HTTP interface."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict, model_validator
-from .config import Settings, ROOT
-from .protocol import load_protocol, JsonRepository, QdrantRepository
-from .classifier import FixtureClassifier, RemoteClassifier
-from .workflow import INITIAL, Session, Workflow
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.routing import Match, Mount
+from starlette.types import Scope
 
-class Turn(BaseModel):
-    model_config=ConfigDict(extra='forbid',strict=True)
-    revision: int=Field(ge=0)
-    action: Literal['message','yes','no','unknown','next','confirm','reject','pause','resume','change']
-    text: str=Field(default='',max_length=500)
-    @model_validator(mode='after')
-    def check(self):
-        if (self.action=='message') != bool(self.text.strip()): raise ValueError('Texte requis uniquement pour message')
-        return self
+from .api import install_api, is_api_path
+from .classifier import Classifier, FixtureClassifier, RemoteClassifier
+from .config import ROOT, Settings
+from .http_client import HttpAdapter
+from .models import ApiError
+from .protocol import JsonRepository, QdrantRepository, Repository, load_protocol
+from .sessions import SessionService
+from .workflow import Workflow
 
-class Store:
-    def __init__(self): self.items={}; self.lock=asyncio.Lock()
-    def purge(self):
-        now=time.monotonic()
-        for key,(_,_,t) in list(self.items.items()):
-            if now-t>3600: self.items.pop(key,None)
+logger = logging.getLogger(__name__)
 
 
-def create_app(settings=None, classifier=None, repository=None):
-    s=settings or Settings.env(); s.validate(); p=load_protocol()
-    c=classifier or (FixtureClassifier() if s.classifier=='fixture' else RemoteClassifier(s))
-    r=repository or (JsonRepository(p) if s.repository=='json' else QdrantRepository(p,s.qdrant_url,s.qdrant_key))
-    flow=Workflow(p,c,r,s.graph); store=Store(); app=FastAPI(title='Secours IA – Sprint 1 (simulation)',version='0.1.1')
+class WebMount(Mount):
+    """Leave API routing to FastAPI, including 405 responses and their Allow header."""
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        if is_api_path(scope['path']):
+            return Match.NONE, {}
+        return super().matches(scope)
+
+
+def create_app(
+    settings: Settings | None = None,
+    classifier: Classifier | None = None,
+    repository: Repository | None = None,
+) -> FastAPI:
+    settings = settings or Settings.env()
+    settings.validate()
+    protocol = load_protocol()
+    if classifier is None:
+        classifier = (
+            FixtureClassifier() if settings.classifier == 'fixture' else RemoteClassifier(settings)
+        )
+    if repository is None:
+        repository = (
+            JsonRepository(protocol)
+            if settings.repository == 'json'
+            else QdrantRepository(protocol, settings.qdrant_url, settings.qdrant_key)
+        )
+    workflow = Workflow(protocol, classifier, repository, settings.graph)
+    sessions = SessionService(workflow)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with AsyncExitStack() as stack:
+            for adapter in (classifier, repository):
+                if isinstance(adapter, HttpAdapter):
+                    await stack.enter_async_context(adapter.lifespan())
+            yield
+
+    app = FastAPI(title='Secours IA – Sprint 1 (simulation)', version='0.2.0', lifespan=lifespan)
+
     @app.middleware('http')
-    async def headers(request,call_next):
-        res=await call_next(request)
-        if request.url.path.startswith('/api'): res.headers['Cache-Control']='no-store'
-        res.headers['X-Content-Type-Options']='nosniff'; res.headers['Referrer-Policy']='no-referrer'; res.headers['X-Frame-Options']='DENY'
-        return res
-    @app.get('/api/health')
-    async def health(): return {'status':'process_ready','mode':'demo','classifier':s.classifier,'graph':s.graph,'repository':s.repository,'clinical_ready':False,'dependency_checks':'not_performed'}
-    @app.post('/api/sessions',status_code=201)
-    async def start():
-        async with store.lock:
-            store.purge()
-            if len(store.items)>=500: raise HTTPException(503,'Capacité de démonstration atteinte')
-            token = secrets.token_urlsafe(32)
-            session = Session()
-            reply = flow.reply(session, INITIAL)
-            store.items[token] = (session, reply, time.monotonic())
-        return {'session_id':token,**reply}
-    @app.get('/api/sessions/{token}')
-    async def get(token:str):
-        async with store.lock:
-            store.purge(); row=store.items.get(token)
-            if not row: raise HTTPException(404,'Session inconnue ou expirée')
-            return row[1]
-    @app.post('/api/sessions/{token}/turn')
-    async def turn(token:str,body:Turn):
-        # Snapshot under lock; release during remote calls. Commit only if revision is unchanged.
-        async with store.lock:
-            store.purge(); row=store.items.get(token)
-            if not row: raise HTTPException(404,'Session inconnue ou expirée')
-            old=row[0]
-            if body.revision!=old.revision: raise HTTPException(409,'Révision obsolète ; rechargez la session')
-            # Prevent skipping questions, forced resume, unsolicited instructions.
-            if body.action not in row[1]['options']:
-                raise HTTPException(409,'Action non autorisée dans cet état')
-        new,reply=await flow.run(old,body.action,body.text.strip())
-        async with store.lock:
-            store.purge(); current=store.items.get(token)
-            if not current: raise HTTPException(404,'Session inconnue ou expirée')
-            if current[0].revision!=old.revision: raise HTTPException(409,'Révision obsolète ; rechargez la session')
-            store.items[token]=(new,reply,time.monotonic()); return reply
-    @app.delete('/api/sessions/{token}',status_code=204)
-    async def delete(token:str):
-        async with store.lock: store.items.pop(token,None)
-        return Response(status_code=204)
-    web=Path(__file__).resolve().parents[2]/'frontend'/'public'
-    if not web.exists(): web=ROOT/'web'
-    if web.exists(): app.mount('/',StaticFiles(directory=web,html=True),name='web')
+    async def headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        api_request = is_api_path(request.scope['path'])
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            if not api_request:
+                raise
+            # Never log the raw URL (session token), submitted text or provider payload.
+            logger.error('Unexpected API failure (%s)', type(exc).__name__)
+            problem = ApiError(code='internal_error', detail='Service temporairement indisponible.')
+            response = JSONResponse(problem.model_dump(), status_code=500)
+        if api_request:
+            response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Frame-Options'] = 'DENY'
+        return response
+
+    install_api(app, settings, sessions)
+    web = ROOT.parent / 'frontend' / 'public'
+    if not web.is_dir():
+        web = ROOT / 'web'
+    if web.is_dir():
+        app.router.routes.append(WebMount('/', StaticFiles(directory=web, html=True), name='web'))
     return app
 
-app=create_app()
+
+app = create_app()

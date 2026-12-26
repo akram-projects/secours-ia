@@ -1,6 +1,12 @@
+"""Application settings. Only explicit environment variables are consulted."""
+
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -15,15 +21,46 @@ class Settings:
     allow_cloud: bool = False
 
     @classmethod
-    def env(cls):
-        return cls(mode=os.getenv('APP_MODE','demo'), classifier=os.getenv('CLASSIFIER','fixture'), graph=os.getenv('GRAPH_ENGINE','python'), repository=os.getenv('PROTOCOL_REPOSITORY','json'), qdrant_url=os.getenv('QDRANT_URL','http://localhost:6333'), qdrant_key=os.getenv('QDRANT_READ_KEY',''), groq_key=os.getenv('GROQ_API_KEY',''), groq_model=os.getenv('GROQ_MODEL','openai/gpt-oss-20b'), allow_cloud=os.getenv('ALLOW_SYNTHETIC_CLOUD','')=='1')
+    def env(cls) -> 'Settings':
+        return cls(
+            mode=os.getenv('APP_MODE', 'demo'),
+            classifier=os.getenv('CLASSIFIER', 'fixture'),
+            graph=os.getenv('GRAPH_ENGINE', 'python'),
+            repository=os.getenv('PROTOCOL_REPOSITORY', 'json'),
+            qdrant_url=os.getenv('QDRANT_URL', 'http://localhost:6333'),
+            qdrant_key=os.getenv('QDRANT_READ_KEY', ''),
+            groq_key=os.getenv('GROQ_API_KEY', ''),
+            groq_model=os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'),
+            allow_cloud=os.getenv('ALLOW_SYNTHETIC_CLOUD', '') == '1',
+        )
 
-    def validate(self):
-        if self.mode != 'demo': raise ValueError('Sprint 1: simulation uniquement, aucun mode clinique.')
-        if self.classifier not in ('fixture','groq') or self.graph not in ('python','langgraph') or self.repository not in ('json','qdrant'): raise ValueError('Configuration inconnue.')
+    def validate(self) -> None:
+        if self.mode != 'demo':
+            raise ValueError('Sprint 1 limité à la simulation.')
+        if (
+            self.classifier not in ('fixture', 'groq')
+            or self.graph not in ('python', 'langgraph')
+            or self.repository not in ('json', 'qdrant')
+        ):
+            raise ValueError('Configuration inconnue.')
         if self.classifier == 'groq':
-            if not self.allow_cloud or not self.groq_key.strip() or self.groq_key.startswith('replace-'):
-                raise ValueError('Groq: clé et activation explicite des essais fictifs requises.')
-            if not self.groq_model.strip(): raise ValueError('Groq: modèle requis.')
-
-ROOT = Path(__file__).resolve().parents[1]
+            if (
+                not self.allow_cloud
+                or not self.groq_key.strip()
+                or self.groq_key.startswith('replace-')
+            ):
+                raise ValueError(
+                    'Groq requiert une clé et une activation explicite des essais fictifs.'
+                )
+            if not self.groq_model.strip():
+                raise ValueError('Modèle Groq requis.')
+        if self.repository == 'qdrant':
+            url = urlsplit(self.qdrant_url)
+            if (
+                url.scheme not in ('http', 'https')
+                or not url.hostname
+                or url.username is not None
+                or url.query
+                or url.fragment
+            ):
+                raise ValueError('Adresse Qdrant invalide.')

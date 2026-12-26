@@ -1,10 +1,15 @@
+import asyncio
 import uuid
-from typing import Literal
+from collections.abc import Mapping
+from typing import Literal, Self, cast
+from typing import Protocol as Interface
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .config import ROOT
+from .http_client import HttpAdapter
+from .models import Record
 
 COLLECTION = 'first_aid_sprint1'
 
@@ -22,7 +27,13 @@ class Node(ProtocolModel):
     unknown: str | None = None
     next: str | None = None
 
-    def targets(self):
+    def target(self, branch: Literal['yes', 'no', 'unknown', 'next']) -> str:
+        destination: str | None = getattr(self, branch)
+        if destination is None:
+            raise ValueError('Branche non définie')
+        return destination
+
+    def targets(self) -> tuple[str, ...]:
         return tuple(t for t in (self.yes, self.no, self.unknown, self.next) if t is not None)
 
 
@@ -44,7 +55,7 @@ class Protocol(ProtocolModel):
     nodes: dict[str, Node]
 
     @model_validator(mode='after')
-    def verify(self):
+    def verify(self) -> Self:
         if not all(value.strip() for value in (self.id, self.version, self.source, self.scope)):
             raise ValueError('Métadonnées du protocole incomplètes')
 
@@ -83,7 +94,7 @@ class Protocol(ProtocolModel):
         for key in checks:
             if key != expected or self.nodes[key].kind != 'question':
                 raise ValueError(f'Étape obligatoire contournée ({key})')
-            expected = self.nodes[key].yes
+            expected = self.nodes[key].target('yes')
         if self.nodes[expected].kind != 'instruction':
             raise ValueError('La séquence des vérifications est incomplète')
 
@@ -101,24 +112,24 @@ class Protocol(ProtocolModel):
                 if key in chain:
                     raise ValueError('Boucle de consignes sans réévaluation')
                 chain.add(key)
-                key = self.nodes[key].next
+                key = self.nodes[key].target('next')
         if reachable != set(self.nodes):
             raise ValueError('Fiche inaccessible')
         return self
 
 
-def load_protocol():
+def load_protocol() -> Protocol:
     return Protocol.model_validate_json((ROOT / 'data/protocol.json').read_text(encoding='utf-8'))
 
 
-def point_id(protocol, node_id):
+def point_id(protocol: Protocol, node_id: str) -> str:
     name = f'{protocol.id}/{protocol.version}/{protocol.language}/{node_id}'
     return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
 
 
-def payload(protocol, node_id):
+def payload(protocol: Protocol, node_id: str) -> Record:
     node = protocol.nodes[node_id]
-    record = {
+    record: Record = {
         'protocol_id': protocol.id,
         'version': protocol.version,
         'language': protocol.language,
@@ -133,35 +144,71 @@ def payload(protocol, node_id):
     return record
 
 
-def verified_record(protocol, node_id, result):
+class ProtocolMismatch(ValueError):
+    """A remote card differs from the local simulation manifest."""
+
+
+def verified_record(protocol: Protocol, node_id: str, result: object) -> Record:
     expected = payload(protocol, node_id)
-    if result.get('id') != point_id(protocol, node_id) or result.get('payload') != expected:
-        raise ValueError(f'Point non conforme au manifeste local ({node_id})')
-    return result['payload']
+    if (
+        not isinstance(result, Mapping)
+        or result.get('id') != point_id(protocol, node_id)
+        or result.get('payload') != expected
+    ):
+        raise ProtocolMismatch(f'Point non conforme au manifeste local ({node_id})')
+    return cast(Record, result['payload'])
+
+
+class Repository(Interface):
+    async def get(self, node_id: str) -> Record: ...
+    async def check(self) -> bool: ...
 
 
 class JsonRepository:
-    def __init__(self, protocol):
+    def __init__(self, protocol: Protocol) -> None:
         self.protocol = protocol
 
-    async def get(self, node_id):
+    async def get(self, node_id: str) -> Record:
         return payload(self.protocol, node_id)
 
+    async def check(self) -> bool:
+        Protocol.model_validate(self.protocol.model_dump())
+        return True
 
-class QdrantRepository:
-    def __init__(self, protocol, url, key='', transport=None):
+
+class QdrantRepository(HttpAdapter):
+    def __init__(
+        self,
+        protocol: Protocol,
+        url: str,
+        key: str = '',
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        super().__init__(timeout=5, transport=transport)
         self.protocol = protocol
-        self.url = url.rstrip('/')
-        self.headers = {'api-key': key} if key else {}
-        self.transport = transport
+        self._points = f'{url.rstrip("/")}/collections/{COLLECTION}/points'
+        self._headers = {'api-key': key} if key else {}
 
-    async def get(self, node_id):
+    async def get(self, node_id: str) -> Record:
         pid = point_id(self.protocol, node_id)
-        async with httpx.AsyncClient(
-            timeout=5, transport=self.transport, trust_env=False
-        ) as client:
-            response = await client.get(
-                f'{self.url}/collections/{COLLECTION}/points/{pid}', headers=self.headers
-            )
+        async with asyncio.timeout(5), self.client() as client:
+            response = await client.get(f'{self._points}/{pid}', headers=self._headers)
             response.raise_for_status()
             return verified_record(self.protocol, node_id, response.json()['result'])
+
+    async def check(self) -> bool:
+        """Read every expected ID in one batch, accepting arbitrary point order."""
+        expected = {point_id(self.protocol, k): k for k in self.protocol.nodes}
+        async with self.client() as client:
+            response = await client.post(
+                self._points,
+                headers=self._headers,
+                json={'ids': list(expected), 'with_payload': True, 'with_vector': False},
+            )
+            response.raise_for_status()
+            for point in response.json()['result']:
+                key = expected.pop(point['id'], None)
+                if key is None:
+                    return False
+                verified_record(self.protocol, key, point)
+            return not expected

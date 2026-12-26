@@ -8,7 +8,7 @@ from .config import Settings
 from .protocol import COLLECTION, load_protocol, payload, point_id, verified_record
 
 
-def main():
+def main() -> None:
     s = Settings.env()
     p = load_protocol()
     key = os.getenv('QDRANT_WRITE_KEY', '')

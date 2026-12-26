@@ -2,11 +2,15 @@ import asyncio
 import json
 import re
 import unicodedata
-from typing import Literal
+from typing import Literal, Protocol
 
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from .config import Settings
+from .http_client import HttpAdapter
+
+Stage = Literal['intake', 'answer']
 Label = Literal['bleeding', 'unsupported', 'non_emergency', 'yes', 'no', 'unknown', 'changed']
 LABELS = {
     'intake': ['bleeding', 'unsupported', 'non_emergency', 'unknown'],
@@ -19,14 +23,14 @@ class Classification(BaseModel):
     label: Label
 
 
-def parse(raw, stage):
+def parse(raw: str, stage: str) -> Label:
     result = Classification.model_validate_json(raw).label
     if result not in LABELS.get(stage, ()):
         raise ValueError('Classe hors contexte')
     return result
 
 
-def norm(text):
+def norm(text: str) -> str:
     decomposed = unicodedata.normalize('NFD', text.casefold())
     plain = ''.join(c for c in decomposed if unicodedata.category(c) != 'Mn')
     return ' '.join(re.findall(r'[^\W_]+', plain))
@@ -66,7 +70,7 @@ CHANGE_SIGNAL = re.compile(
 )
 
 
-def safety_override(text, stage):
+def safety_override(text: str, stage: Stage) -> Label | None:
     """Stop on explicit changes even if the remote label would be affirmative."""
     t = norm(text)
     if UNSUPPORTED_SIGNAL.search(t):
@@ -83,15 +87,23 @@ def safety_override(text, stage):
     return None
 
 
-def conflicts_with_answer(text, label):
+def conflicts_with_answer(text: str, label: Label) -> bool:
     t = norm(text)
     return (t in NO and label == 'yes') or (t in YES and label == 'no')
+
+
+class Classifier(Protocol):
+    async def classify(self, text: str, stage: Stage, question: str = '') -> Label: ...
+    async def check(self) -> bool: ...
 
 
 class FixtureClassifier:
     """Deterministic test double for fictional French inputs only."""
 
-    async def classify(self, text, stage, question=''):
+    async def check(self) -> bool:
+        return await self.classify('Bonjour', 'intake') == 'non_emergency'
+
+    async def classify(self, text: str, stage: Stage, question: str = '') -> Label:
         override = safety_override(text, stage)
         if override:
             return override
@@ -135,17 +147,29 @@ N'invente aucun fait."""
 GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 
 
-class RemoteClassifier:
+class RemoteClassifier(HttpAdapter):
     """External classifier: fictional text only, no session ID or location metadata."""
 
-    def __init__(self, settings, transport=None):
+    def __init__(
+        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         settings.validate()
         if settings.classifier != 'groq':
             raise ValueError('Adaptateur Groq uniquement')
-        self.s = settings
-        self.transport = transport
+        super().__init__(timeout=10, transport=transport)
+        self.model = settings.groq_model
+        self._headers = {'Authorization': f'Bearer {settings.groq_key}'}
 
-    async def classify(self, text, stage, question=''):
+    async def check(self) -> bool:
+        # Verify catalog access without transmitting user text or requesting inference.
+        async with self.client() as client:
+            response = await client.get(
+                'https://api.groq.com/openai/v1/models', headers=self._headers
+            )
+            response.raise_for_status()
+            return any(model.get('id') == self.model for model in response.json()['data'])
+
+    async def classify(self, text: str, stage: Stage, question: str = '') -> Label:
         if stage not in LABELS:
             raise ValueError('Étape inconnue')
         data = json.dumps(
@@ -158,7 +182,7 @@ class RemoteClassifier:
             'additionalProperties': False,
         }
         body = {
-            'model': self.s.groq_model,
+            'model': self.model,
             'messages': [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': data}],
             'stream': False,
             'temperature': 0,
@@ -168,13 +192,9 @@ class RemoteClassifier:
                 'json_schema': {'name': 'classification', 'strict': True, 'schema': schema},
             },
         }
-        async with httpx.AsyncClient(
-            timeout=10, transport=self.transport, trust_env=False, follow_redirects=False
-        ) as client:
+        async with self.client() as client:
             async with asyncio.timeout(12):
-                response = await client.post(
-                    GROQ_ENDPOINT, headers={'Authorization': f'Bearer {self.s.groq_key}'}, json=body
-                )
+                response = await client.post(GROQ_ENDPOINT, headers=self._headers, json=body)
                 response.raise_for_status()
                 choice = response.json()['choices'][0]
                 if choice.get('finish_reason') != 'stop' or choice['message'].get('refusal'):
