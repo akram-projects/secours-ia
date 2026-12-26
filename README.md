@@ -4,51 +4,44 @@ SecoursIA est une application web de simulation de premiers secours développée
 
 > **Exercice fictif uniquement.** Les consignes ne sont pas validées médicalement. L’application ne passe aucun appel. N’utilisez pas de données personnelles.
 
-## Lancer la démo locale
+## Démarrer avec Docker Compose
 
-Utilisez **Python 3.12 ou 3.13**. FastAPI sert l’interface React déjà incluse. La configuration par défaut fonctionne sans clé API, Docker ni Node.js.
+Installez **Docker avec Compose v2** et démarrez Docker. Compose construit l’interface React et lance FastAPI, LangGraph et Qdrant. Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.
 
-Si vous avez déjà le dépôt, ouvrez un terminal à sa racine. Sinon, récupérez-le avec Git.
+### 1. Récupérer le projet
 
 ```bash
 git clone https://github.com/akram-projects/secours-ia.git
 cd secours-ia
 ```
 
-Créez et activez un environnement Python.
+### 2. Configurer la démo
 
-**Linux et macOS**
+Si vous avez déjà une configuration fonctionnelle, passez à l’étape 3. Sinon, dupliquez [`.env.example`](.env.example) sous le nom `.env` à la racine du projet. Ne publiez jamais ce fichier.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
+- **Qdrant** — remplacez `QDRANT_WRITE_KEY` et `QDRANT_READ_KEY` par deux secrets aléatoires différents, par exemple deux mots de passe générés localement.
+- **Premier essai sans Groq** — choisissez `CLASSIFIER=fixture` et `ALLOW_SYNTHETIC_CLOUD=0`. Laissez `GROQ_API_KEY` vide.
+- **Option avec Groq** — choisissez plutôt `CLASSIFIER=groq` et `ALLOW_SYNTHETIC_CLOUD=1`, renseignez `GROQ_API_KEY` et gardez `GROQ_MODEL=openai/gpt-oss-20b`. Ce mode transmet les textes à Groq et consomme du quota.
 
-**Windows PowerShell**
+### 3. Lancer les services et charger le protocole
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-Dans le même terminal, installez les dépendances et démarrez le serveur.
+Exécutez les commandes depuis la racine du dépôt. Avec Podman Compose, remplacez `docker compose` par `podman-compose`.
 
 ```bash
-python -m pip install -r backend/requirements-demo.txt
-python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --no-access-log
+docker compose up -d --build qdrant api
+docker compose --profile tools run --build --rm seed
 ```
 
-Ouvrez **[http://127.0.0.1:8000](http://127.0.0.1:8000)** dans le navigateur. Pour arrêter le serveur, utilisez `Ctrl+C` dans le terminal.
+La deuxième commande charge et vérifie **9 fiches**. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version du protocole.
 
-## Essayer le premier scénario
+### 4. Essayer le parcours
 
-1. Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. Le classificateur local reconnaît un vocabulaire limité.
-2. Vérifiez que la première question est « La scène est-elle sûre pour vous ? ».
-3. Tapez `oui` puis confirmez l’interprétation. Les boutons permettent aussi de répondre directement.
-4. Cliquez sur **Simuler l’appel**. La question disparaît. À la reprise, l’application demande une nouvelle description.
+Ouvrez **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Tapez `oui` pour tester la confirmation ou utilisez les boutons.
 
-## Pour aller plus loin
+En cas de problème, consultez [l’état des services](http://127.0.0.1:8000/api/health/ready). Pour arrêter la démo en conservant les fiches, exécutez `docker compose down`.
+
+## Documentation
 
 - [Bilan du sprint 1](docs/BILAN_SPRINT1.md) — réalisations, architecture, résultats et limites.
-- [Guide de recette](docs/RECETTE.md) — tests automatisés, lancement avec Docker Compose et essais facultatifs avec Groq.
-- [Documentation interactive de l’API](http://127.0.0.1:8000/docs) — accessible quand le serveur est lancé.
+- [Guide de développement](docs/DEVELOPPEMENT.md) — lancement sans Docker et tests automatisés.
+- [API interactive](http://127.0.0.1:8000/docs) — disponible quand le serveur est lancé.

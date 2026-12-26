@@ -4,7 +4,7 @@
 
 **Livrable** · Prototype conversationnel textuel en français pour une hémorragie externe sévère chez l’adulte
 
-Le sprint a livré un parcours complet de simulation, depuis la description d’un incident fictif jusqu’à la surveillance ou à l’interruption du guidage. Le témoin peut répondre par écrit ou avec les boutons, corriger une interprétation, signaler un changement et simuler un appel. La [démo locale](../README.md#lancer-la-démo-locale) permet d’essayer ce parcours sans service externe.
+Le sprint a livré un parcours complet de simulation, depuis la description d’un incident fictif jusqu’à la surveillance ou à l’interruption du guidage. Le témoin peut répondre par écrit ou avec les boutons, corriger une interprétation, signaler un changement et simuler un appel. Le [démarrage avec Docker Compose](../README.md#démarrer-avec-docker-compose) permet d’essayer ce parcours avec LangGraph et Qdrant, y compris sans compte Groq.
 
 > **Limite d’utilisation.** Les neuf fiches portent le statut `draft_simulation_only`. Le parcours et les numéros affichés restent à valider par des professionnels pour le territoire visé. Aucun appel réel n’est lancé.
 
@@ -64,7 +64,7 @@ flowchart TD
 
 ### Deux modes d’exécution
 
-| Composant | Démo locale par défaut | Intégration avec Compose |
+| Composant | Développement sans Docker | Démo avec Compose |
 | --- | --- | --- |
 | Interface et API | React 18, FastAPI et Pydantic | Les mêmes composants dans le conteneur API |
 | Compréhension du texte | `fixture`, expressions françaises prédéfinies | Adaptateur Groq, modèle `openai/gpt-oss-20b`, ou `fixture` pour les tests |
@@ -121,9 +121,9 @@ Les contrôles portent sur le code de la révision `a602d5d`. Les essais ont uti
 | Construction de l’interface | Une installation npm à partir du fichier de verrouillage a reproduit les fichiers fournis. Les 13 ressources du cache ont été vérifiées dans l’arborescence de déploiement. |
 | Qualité du code | Vérification stricte des types avec mypy sur les 13 modules de l’application. Ruff a vérifié ces modules, les nouveaux tests et les scripts navigateur. |
 
-Les **172 tests** correspondent à la [suite versionnée](../tests/). Les 108 cas et les essais de l’interface en mémoire sont des vérifications complémentaires. Les anciennes captures et sorties de tests conservées dans `docs/` concernent une version antérieure.
+Les **172 tests** correspondent à la [suite versionnée](../tests/). Les 108 cas et les essais de l’interface en mémoire sont des vérifications complémentaires. Le [guide de développement](DEVELOPPEMENT.md#exécuter-les-tests) décrit les commandes de test.
 
-La recette sur le poste de l’équipe doit encore confirmer le rendu de la dernière interface dans un navigateur et sur téléphone, le déploiement Compose avec Qdrant réel et la qualité de la classification Groq. L’environnement de la dernière vérification bloquait le lancement de Chromium, l’ouverture du port local et le démarrage de Podman. Les essais avec les fournisseurs distants utilisaient des réponses HTTP simulées. La [recette](RECETTE.md) détaille les contrôles à reproduire.
+La recette sur le poste de l’équipe doit encore confirmer le rendu de la dernière interface dans un navigateur et sur téléphone, le déploiement Compose avec Qdrant réel et la qualité de la classification Groq. L’environnement de la dernière vérification bloquait le lancement de Chromium, l’ouverture du port local et le démarrage de Podman. Les essais avec les fournisseurs distants utilisaient des réponses HTTP simulées.
 
 ## 6. Suite du projet
 
