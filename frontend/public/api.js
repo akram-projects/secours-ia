@@ -1,0 +1,38 @@
+export async function request(path, method = 'GET', body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch('/api' + path, {
+      method, cache: 'no-store', signal: controller.signal,
+      headers: body ? {'Content-Type': 'application/json'} : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) {
+      const error = new Error('HTTP ' + response.status);
+      error.status = response.status;
+      throw error;
+    }
+    return response.status === 204 ? null : await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function submitTurn(token, revision, action, text, active) {
+  const path = '/sessions/' + token;
+  const submit = (revision, action, text = '') =>
+    request(path + '/turn', 'POST', {revision, action, text});
+  try {
+    return {view: await submit(revision, action, text)};
+  } catch (error) {
+    if (error.status !== 409 || !active()) throw error;
+    const current = await request(path);
+    if (!active() || current.paused) return {view: current, synced: true};
+    // An interrupt must still take effect if a previous reply just committed.
+    // Never apply stale free text to a different question.
+    if (['change', 'pause', 'message'].includes(action)) {
+      return {view: await submit(current.revision, action === 'pause' ? 'pause' : 'change')};
+    }
+    return {view: current, synced: true};
+  }
+}

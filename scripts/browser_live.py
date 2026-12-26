@@ -11,12 +11,14 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+REPORT = ROOT / 'playwright-report'
 URL = 'http://127.0.0.1:8765'
 DESCRIPTION = 'Un adulte saigne abondamment du bras'
 CHANGE = 'La situation a changé'
 
 
 def exercise(page):
+    REPORT.mkdir(exist_ok=True)
     current = page.locator('.current')
     message = page.get_by_label('Message')
 
@@ -37,13 +39,42 @@ def exercise(page):
             button('Oui').click()
         check_step('object')
 
+    def hold_response(action):
+        page.evaluate(
+            """action => {
+            const original = window.fetch;
+            window.releaseReply = null;
+            window.fetch = async (path, opts={}) => {
+                const response = await original(path, opts);
+                if (opts.body && JSON.parse(opts.body).action === action) {
+                    window.fetch = original;
+                    await new Promise(resolve => {window.releaseReply = resolve;});
+                }
+                return response;
+            };
+        }""",
+            action,
+        )
+
     page.goto(URL)
     expect(page.get_by_text('Simulation uniquement')).to_be_visible()
     expect(message).to_be_enabled()
+    numbers = page.locator('footer summary')
+    numbers.click()
     expect(page.get_by_text('141 · SAMU')).to_be_visible()
+    numbers.click()
+    page.evaluate('window.scrollTo(0, 0)')
+    for width in (320, 360, 390, 1024):
+        page.set_viewport_size({'width': width, 'height': 740})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        expect(message).to_be_in_viewport()
+        expect(button('Simuler l’appel')).to_be_in_viewport()
+    page.set_viewport_size({'width': 390, 'height': 844})
     expect(message).to_be_in_viewport()
-    page.screenshot(path=str(ROOT / 'docs/ui-start.png'), full_page=True)
-    send(DESCRIPTION)
+    page.screenshot(path=str(REPORT / 'ui-start.png'), full_page=True)
+    page.get_by_role('button', name='Exemple fictif').click()
+    expect(message).to_have_value(DESCRIPTION)
+    message.press('Enter')
     check_step('scene')
     expect(page.locator('.contact')).to_contain_text('Simulez l’appel aux secours')
     send('oui')
@@ -55,8 +86,8 @@ def exercise(page):
         button('Oui').click()
     check_step('pressure')
     expect(button(CHANGE)).to_be_enabled()
-    page.screenshot(path=str(ROOT / 'docs/ui-guidance.png'), full_page=True)
-    button('Simuler l’appel / suspendre').click()
+    page.screenshot(path=str(REPORT / 'ui-guidance.png'), full_page=True)
+    button('Simuler l’appel').click()
     expect(current).to_contain_text('le guidage est suspendu')
     expect(page.locator('.instruction')).to_have_count(0)
     expect(button(CHANGE)).to_have_count(0)
@@ -85,22 +116,12 @@ def exercise(page):
 
     # Delay a committed instruction so the change must recover from HTTP 409.
     reach_object()
-    page.evaluate("""() => {
-        const original = window.fetch;
-        window.fetch = async (path, opts={}) => {
-            const response = await original(path, opts);
-            if (opts.body && JSON.parse(opts.body).action === 'yes') {
-                window.fetch = original;
-                await new Promise(resolve => {window.releaseInstruction = resolve;});
-            }
-            return response;
-        };
-    }""")
+    hold_response('yes')
     button('Oui').click()
-    page.wait_for_function("typeof window.releaseInstruction === 'function'")
+    page.wait_for_function("typeof window.releaseReply === 'function'")
     button(CHANGE).click()
     expect(current).to_contain_text('Décrivez la situation actuelle')
-    page.evaluate('window.releaseInstruction()')
+    page.evaluate('window.releaseReply()')
     send(DESCRIPTION)
     check_step('scene')
     expect(button('Suite')).to_have_count(0)
@@ -113,6 +134,20 @@ def exercise(page):
     check_step('refer')
     expect(button('Suite')).to_have_count(0)
 
+    # A late server reply must also be discarded after a pause.
+    button(CHANGE).click()
+    hold_response('message')
+    send(DESCRIPTION)
+    page.wait_for_function("typeof window.releaseReply === 'function'")
+    button('Simuler l’appel').click()
+    expect(current).to_contain_text('le guidage est suspendu')
+    page.evaluate('window.releaseReply()')
+    expect(button('Reprendre sans guidage professionnel')).to_be_enabled()
+    expect(page.locator('.instruction')).to_have_count(0)
+
+
+def exercise_pwa(page):
+    message = page.get_by_label('Message')
     page.wait_for_function('navigator.serviceWorker.controller !== null')
     assert page.evaluate("""async () => {
         for (const key of await caches.keys()) {
@@ -126,13 +161,9 @@ def exercise(page):
     expect(page.get_by_role('alert')).to_be_visible()
     expect(message).to_have_count(0)
     page.context.set_offline(False)
-    button('Nouvelle session').click()
+    page.get_by_role('button', name='Réessayer').click()
     expect(message).to_be_enabled()
-    expect(page.locator('footer')).to_contain_text('fixture')
-    for width in (320, 360, 390):
-        page.set_viewport_size({'width': width, 'height': 740})
-        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        expect(message).to_be_in_viewport()
+    expect(page.get_by_text('Simulation uniquement')).to_be_visible()
 
 
 def main():
@@ -144,7 +175,8 @@ def main():
         'GRAPH_ENGINE': 'python',
         'PROTOCOL_REPOSITORY': 'json',
     }
-    with open(ROOT / 'docs/browser-server.log', 'w') as log:
+    REPORT.mkdir(exist_ok=True)
+    with open(REPORT / 'browser-server.log', 'w') as log:
         proc = subprocess.Popen(
             [
                 sys.executable,
@@ -190,6 +222,7 @@ def main():
                 errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 exercise(page)
+                exercise_pwa(page)
                 assert not errors, errors
                 browser.close()
             print(

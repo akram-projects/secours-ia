@@ -1,7 +1,7 @@
 FROM node:22-alpine AS frontend
 WORKDIR /src
-COPY frontend/package.json ./
-RUN npm install --ignore-scripts --no-audit --no-fund
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/public ./public
 COPY frontend/scripts ./scripts
 RUN npm run build

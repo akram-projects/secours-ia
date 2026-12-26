@@ -1,5 +1,27 @@
-// No caching of medical content, sessions or API responses; offline shell only.
-const CACHE='secours-shell-v3';const SHELL=['/','/style.css','/app.js','/vendor/react.production.min.js','/vendor/react-dom.production.min.js','/manifest.webmanifest','/icon-192.png','/icon-512.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('secours-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin||!SHELL.includes(u.pathname)||u.search)return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+// Cache only the static shell. Session data and protocol cards require the API.
+const CACHE = 'secours-shell-v4';
+const SHELL = [
+  '/', '/style.css', '/app.js', '/api.js', '/components.js', '/useSession.js',
+  '/kit.svg', '/icon.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+  '/vendor/react.production.min.js', '/vendor/react-dom.production.min.js',
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(key => key.startsWith('secours-shell-') && key !== CACHE)
+      .map(key => caches.delete(key))
+  )).then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.search) return;
+  if (SHELL.includes(url.pathname)) {
+    event.respondWith(fetch(request).catch(() => caches.match(request)));
+  }
+});

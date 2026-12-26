@@ -50,21 +50,19 @@ Le premier script fait un vrai appel Groq et vérifie les transitions LangGraph,
 
 ## 2. Démarrage sans Docker et sans clé (mode de test)
 
-Python 3.12/3.13 ; Node 22 pour la construction cible React 18. L'application de démonstration ne nécessite ni modèle ni Qdrant. Elle utilise un classificateur de test et un référentiel JSON explicites, pas une simulation silencieuse d'un fournisseur réel.
+Python 3.12 ou 3.13 suffit pour la démonstration locale. FastAPI sert directement la PWA et les fichiers React 18 fournis. La configuration par défaut utilise le classificateur de test, le moteur Python et le référentiel JSON.
 
 ```bash
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements-demo.txt -r backend/requirements-test.txt
-cd frontend
-npm install
-npm run build
-cd ..
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-En l'absence de npm, les fichiers React 16 de secours déjà inclus permettent de lancer la démo, mais ne sont pas la version cible. Les versions directes sont fixées dans les fichiers de dépendances ; le lockfile transitif reste à générer après installation sur le poste. Entrer `Un adulte saigne abondamment du bras` (cas fictif) puis répondre aux questions. Le double de test ne comprend que les formulations définies dans `classifier.py`.
+Ouvrir **http://127.0.0.1:8000**. Sélectionner « Exemple fictif » pour remplir le champ, puis « Envoyer ». Le double de test comprend les formulations définies dans `classifier.py`. « Simuler l’appel » suspend le guidage. La reprise demande une nouvelle description. Un rechargement de page crée une nouvelle session.
+
+Les modules JavaScript et la feuille de style sont servis tels quels. Pour reconstruire les bibliothèques React avec Node 22, exécuter `npm --prefix frontend ci` puis `npm --prefix frontend run build`. Le conteneur utilise le même fichier de verrouillage.
 
 ## 3. Groq sans Docker (isoler l'intégration du modèle)
 
@@ -114,6 +112,8 @@ L'API possède un réseau privé et une interface réseau sortante ; Qdrant et `
 
 Groq reçoit un schéma JSON strict adapté à l'étape, mais une classe syntaxiquement valide peut être sémantiquement fausse. Les réponses libres Oui/Non demandent confirmation ; les boutons sont déterministes. Une panne du fournisseur ne déclenche ni basculement silencieux vers un autre modèle ni génération médicale. Le délai réseau est borné et les erreurs ne sont pas renvoyées brutes au client. Le référentiel est comparé au manifeste local, sans recherche sémantique pendant une intervention. BGE-M3 et recherche hybride documentaire ne sont pas implémentés dans ce sprint.
 
+Dans `frontend/public/`, `app.js` compose l’écran, `components.js` affiche les contrôles, `useSession.js` gère la session et `api.js` traite les requêtes et les conflits. L’interface montre uniquement la fiche courante. Les huit dernières réponses au maximum restent en mémoire dans l’onglet et disparaissent lors d’une interruption manuelle. Le service worker ne met en cache que les fichiers statiques. Une connexion au serveur est nécessaire pour le guidage.
+
 Un seul processus conserve au maximum 500 sessions en mémoire. Une session expire une heure après sa création ou son dernier tour enregistré. Une consultation ne prolonge pas ce délai. Un redémarrage du serveur efface les sessions. Le serveur ne garde que le dernier état et sa vue, sans historique du texte saisi.
 
 Un tour réserve sa révision avant tout appel externe. Un doublon concurrent est refusé immédiatement. Le changement de situation peut interrompre une réponse et la pause est prioritaire sur les deux. Un appel déjà lancé peut se terminer, mais son résultat ne peut plus écraser l’état courant. La suppression et l’expiration invalident aussi les réponses tardives.
@@ -124,14 +124,13 @@ La limitation du débit, la persistance SQLite, la reprise durable, le GPS, le v
 
 ```bash
 python -m pytest -q
-node --check frontend/public/app.js
-node --check frontend/public/sw.js
+npm --prefix frontend run build
 # Installer Chromium au besoin : python -m playwright install chromium
 python scripts/browser_smoke.py
 python scripts/browser_live.py
 ```
 
-Les deux scripts navigateur lancent leur propre serveur local sur le port 8765 ; `browser_smoke.py` utilise un pont HTTP et ne teste pas le service worker, `browser_live.py` utilise le vrai navigateur HTTP. Les tests unitaires/API n'ont pas besoin d'une clé, même si `.env` existe. Les résultats obtenus dans le sandbox sont dans `docs/`. Voir `docs/BILAN_SPRINT1.md` et `docs/RECETTE.md` pour les contrôles restant à exécuter.
+Pour exécuter aussi les tests LangGraph, installer `backend/requirements.txt` et `backend/requirements-test.txt`. Les tests n’exigent aucune clé. Les deux scripts navigateur utilisent le classificateur local. `browser_smoke.py` intercepte les requêtes dans Playwright pour les transmettre à FastAPI en mémoire. `browser_live.py` lance Uvicorn sur le port 8765 et vérifie aussi le service worker, la coupure réseau et la reconnexion. Les captures sont écrites dans `playwright-report/`. Les résultats de recette antérieurs dans `docs/` concernent l’ancienne interface.
 
 ## 6. API
 
