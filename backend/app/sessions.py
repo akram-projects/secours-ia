@@ -1,21 +1,44 @@
-"""Single-process sessions. Only the latest state and verified view are retained."""
+"""SQLite-backed session persistence with optimistic revisions and non-blocking turns."""
 
+import hashlib
 import secrets
+import sqlite3
 import time
-from collections import OrderedDict
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Literal, cast
 
 from .decisions import Session
-from .models import Action, CreatedSession, SessionView, Turn
+from .models import Action, Answer, CreatedSession, SessionView, Turn
 from .workflow import Workflow
 
 SessionCode = Literal[
     'session_not_found', 'session_capacity', 'stale_revision', 'invalid_action', 'turn_in_progress'
 ]
 INTERRUPT_PRIORITY: dict[Action, int] = {'change': 1, 'pause': 2}
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    protocol_id TEXT NOT NULL,
+    protocol_version TEXT NOT NULL,
+    node TEXT NOT NULL,
+    paused INTEGER NOT NULL,
+    pending TEXT,
+    revision INTEGER NOT NULL,
+    clarifications INTEGER NOT NULL,
+    view_json TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    running_action TEXT,
+    running_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at);
+"""
 
 
 class SessionError(Exception):
@@ -32,8 +55,19 @@ class Entry:
     running: Action | None = None
 
 
+@dataclass(frozen=True)
+class _Reservation:
+    token_hash: str
+    reservation_id: str
+    session: Session
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
 class SessionService:
-    """Reserve synchronously, run I/O outside the lock, commit by reservation identity."""
+    """Reserve in SQLite, run workflow I/O outside locks, commit by reservation identity."""
 
     def __init__(
         self,
@@ -41,7 +75,8 @@ class SessionService:
         *,
         capacity: int = 500,
         ttl: float = 3600,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
+        db_path: str | Path = ':memory:',
     ) -> None:
         if capacity < 1 or ttl <= 0:
             raise ValueError('Capacité et durée de session strictement positives requises.')
@@ -49,43 +84,149 @@ class SessionService:
         self.capacity = capacity
         self.ttl = ttl
         self.clock = clock
-        self._entries: OrderedDict[str, Entry] = OrderedDict()
+        self.db_path = str(db_path)
+        self._is_memory = self.db_path == ':memory:' or self.db_path.startswith('file::memory:')
         self._lock = Lock()
+        self._conn: sqlite3.Connection | None = self._open()
 
-    def _purge(self) -> None:
-        # All sessions have the same TTL and successful turns move to the end.
-        now = self.clock()
-        while self._entries and next(iter(self._entries.values())).expires <= now:
-            self._entries.popitem(last=False)
+    def _open(self) -> sqlite3.Connection:
+        if not self._is_memory and not self.db_path.startswith('file:'):
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(
+            self.db_path,
+            timeout=5.0,
+            isolation_level=None,
+            check_same_thread=False,
+            uri=self.db_path.startswith('file:'),
+        )
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA busy_timeout = 5000')
+        if not self._is_memory:
+            conn.execute('PRAGMA journal_mode = WAL')
+            conn.execute('PRAGMA synchronous = NORMAL')
+        conn.executescript(_SCHEMA)
+        return conn
 
-    def _lookup(self, token: str) -> Entry:
-        self._purge()
-        entry = self._entries.get(token)
-        if entry is None:
+    def _connection(self) -> sqlite3.Connection:
+        if self._conn is None:
+            self._conn = self._open()
+        return self._conn
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Cursor]:
+        with self._lock:
+            conn = self._connection()
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                cur = conn.cursor()
+                yield cur
+                conn.execute('COMMIT')
+            except Exception:
+                conn.execute('ROLLBACK')
+                raise
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None and not self._is_memory:
+                self._conn.close()
+                self._conn = None
+
+    def release_stale_reservations(self) -> None:
+        """Clear leftover in-flight locks after an unclean server restart."""
+        with self._tx() as cur:
+            cur.execute(
+                'UPDATE sessions SET running_action = NULL, running_id = NULL '
+                'WHERE running_action IS NOT NULL OR running_id IS NOT NULL'
+            )
+
+    def _purge(self, cur: sqlite3.Cursor, now: float) -> None:
+        cur.execute('DELETE FROM sessions WHERE expires_at <= ?', (now,))
+
+    def _load(self, cur: sqlite3.Cursor, token_hash: str) -> sqlite3.Row:
+        row = cur.execute('SELECT * FROM sessions WHERE token_hash = ?', (token_hash,)).fetchone()
+        if row is None:
             raise SessionError('session_not_found')
-        return entry
+        protocol = self.workflow.protocol
+        if row['protocol_id'] != protocol.id or row['protocol_version'] != protocol.version:
+            raise SessionError('session_not_found')
+        if row['node'] != 'intake' and row['node'] not in protocol.nodes:
+            raise SessionError('session_not_found')
+        return row
+
+    def _to_entry(self, row: sqlite3.Row) -> Entry:
+        session = Session(
+            node=row['node'],
+            paused=bool(row['paused']),
+            pending=cast(Answer | None, row['pending']),
+            revision=row['revision'],
+            clarifications=row['clarifications'],
+        )
+        view = SessionView.model_validate_json(row['view_json'])
+        return Entry(
+            session=session,
+            view=view,
+            expires=row['expires_at'],
+            running=cast(Action | None, row['running_action']),
+        )
 
     def create(self) -> CreatedSession:
-        with self._lock:
-            self._purge()
-            if len(self._entries) >= self.capacity:
+        token = secrets.token_urlsafe(32)
+        token_hash = _hash_token(token)
+        session, view = self.workflow.initial()
+        protocol = self.workflow.protocol
+        view_json = view.model_dump_json()
+
+        with self._tx() as cur:
+            now = self.clock()
+            self._purge(cur, now)
+            count = cur.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]
+            if count >= self.capacity:
                 raise SessionError('session_capacity')
-            token = secrets.token_urlsafe(32)
-            session, view = self.workflow.initial()
-            self._entries[token] = Entry(session, view, self.clock() + self.ttl)
-            return CreatedSession(session_id=token, **view.model_dump())
+            cur.execute(
+                """
+                INSERT INTO sessions (
+                    token_hash, protocol_id, protocol_version,
+                    node, paused, pending, revision, clarifications,
+                    view_json, created_at, updated_at, expires_at,
+                    running_action, running_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+                """,
+                (
+                    token_hash,
+                    protocol.id,
+                    protocol.version,
+                    session.node,
+                    int(session.paused),
+                    session.pending,
+                    session.revision,
+                    session.clarifications,
+                    view_json,
+                    now,
+                    now,
+                    now + self.ttl,
+                ),
+            )
+        return CreatedSession(session_id=token, **view.model_dump())
 
     def get(self, token: str) -> SessionView:
-        with self._lock:
-            return self._lookup(token).view
+        token_hash = _hash_token(token)
+        with self._tx() as cur:
+            self._purge(cur, self.clock())
+            row = self._load(cur, token_hash)
+            return self._to_entry(row).view
 
     def delete(self, token: str) -> None:
-        with self._lock:
-            self._entries.pop(token, None)
+        token_hash = _hash_token(token)
+        with self._tx() as cur:
+            cur.execute('DELETE FROM sessions WHERE token_hash = ?', (token_hash,))
 
-    def _reserve(self, token: str, turn: Turn) -> Entry:
-        with self._lock:
-            current = self._lookup(token)
+    def _reserve(self, token: str, turn: Turn) -> _Reservation:
+        token_hash = _hash_token(token)
+        reservation_id = secrets.token_hex(16)
+        with self._tx() as cur:
+            self._purge(cur, self.clock())
+            row = self._load(cur, token_hash)
+            current = self._to_entry(row)
             if current.session.revision != turn.revision:
                 raise SessionError('stale_revision')
             if turn.action not in current.view.options:
@@ -96,25 +237,83 @@ class SessionService:
                 current.running, 0
             ):
                 raise SessionError('turn_in_progress')
-            reserved = replace(current, running=turn.action)
-            self._entries[token] = reserved
-            return reserved
+            cur.execute(
+                """
+                UPDATE sessions
+                SET running_action = ?, running_id = ?
+                WHERE token_hash = ? AND revision = ?
+                """,
+                (turn.action, reservation_id, token_hash, current.session.revision),
+            )
+            return _Reservation(
+                token_hash=token_hash,
+                reservation_id=reservation_id,
+                session=current.session,
+            )
+
+    def _commit(self, reserved: _Reservation, session: Session, view: SessionView) -> SessionView:
+        protocol = self.workflow.protocol
+        view_json = view.model_dump_json()
+        with self._tx() as cur:
+            now = self.clock()
+            self._purge(cur, now)
+            row = cur.execute(
+                'SELECT revision, running_id FROM sessions WHERE token_hash = ?',
+                (reserved.token_hash,),
+            ).fetchone()
+            if row is None:
+                raise SessionError('session_not_found')
+            if row['running_id'] != reserved.reservation_id or row['revision'] != reserved.session.revision:
+                raise SessionError('stale_revision')
+            cur.execute(
+                """
+                UPDATE sessions
+                SET protocol_id = ?, protocol_version = ?,
+                    node = ?, paused = ?, pending = ?, revision = ?, clarifications = ?,
+                    view_json = ?, updated_at = ?, expires_at = ?,
+                    running_action = NULL, running_id = NULL
+                WHERE token_hash = ? AND running_id = ?
+                """,
+                (
+                    protocol.id,
+                    protocol.version,
+                    session.node,
+                    int(session.paused),
+                    session.pending,
+                    session.revision,
+                    session.clarifications,
+                    view_json,
+                    now,
+                    now + self.ttl,
+                    reserved.token_hash,
+                    reserved.reservation_id,
+                ),
+            )
+            return view
+
+    def _release(self, reserved: _Reservation) -> None:
+        with self._tx() as cur:
+            cur.execute(
+                """
+                UPDATE sessions
+                SET running_action = NULL, running_id = NULL
+                WHERE token_hash = ? AND running_id = ?
+                """,
+                (reserved.token_hash, reserved.reservation_id),
+            )
 
     async def turn(self, token: str, turn: Turn) -> SessionView:
         reserved = self._reserve(token, turn)
+        committed = False
         try:
             session, view = await self.workflow.run(
                 reserved.session, turn.action, turn.text.strip()
             )
-            with self._lock:
-                if self._lookup(token) is not reserved:
-                    raise SessionError('stale_revision')
-                self._entries[token] = Entry(session, view, self.clock() + self.ttl)
-                self._entries.move_to_end(token)
-                return view
+            result = self._commit(reserved, session, view)
+            committed = True
+            return result
         finally:
             # Cancellation, deletion or a competing interruption must never restore
             # an older revision or leave a live session permanently busy.
-            with self._lock:
-                if self._entries.get(token) is reserved:
-                    self._entries[token] = replace(reserved, running=None)
+            if not committed:
+                self._release(reserved)

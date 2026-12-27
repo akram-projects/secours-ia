@@ -19,6 +19,7 @@ class Settings:
     groq_key: str = field(default='', repr=False)
     groq_model: str = 'openai/gpt-oss-20b'
     allow_cloud: bool = False
+    session_db_path: str = ':memory:'
 
     @classmethod
     def env(cls) -> 'Settings':
@@ -32,11 +33,14 @@ class Settings:
             groq_key=os.getenv('GROQ_API_KEY', ''),
             groq_model=os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'),
             allow_cloud=os.getenv('ALLOW_SYNTHETIC_CLOUD', '') == '1',
+            session_db_path=os.getenv('SESSION_DB_PATH', str(ROOT / 'data' / 'sessions.db')),
         )
 
     def validate(self) -> None:
         if self.mode != 'demo':
             raise ValueError('Sprint 1 limité à la simulation.')
+        if not self.session_db_path.strip():
+            raise ValueError('Chemin SQLite des sessions requis.')
         if (
             self.classifier not in ('fixture', 'groq')
             or self.graph not in ('python', 'langgraph')

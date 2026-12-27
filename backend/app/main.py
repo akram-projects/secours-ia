@@ -51,15 +51,19 @@ def create_app(
             else QdrantRepository(protocol, settings.qdrant_url, settings.qdrant_key)
         )
     workflow = Workflow(protocol, classifier, repository, settings.graph)
-    sessions = SessionService(workflow)
+    sessions = SessionService(workflow, db_path=settings.session_db_path)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with AsyncExitStack() as stack:
-            for adapter in (classifier, repository):
-                if isinstance(adapter, HttpAdapter):
-                    await stack.enter_async_context(adapter.lifespan())
-            yield
+        sessions.release_stale_reservations()
+        try:
+            async with AsyncExitStack() as stack:
+                for adapter in (classifier, repository):
+                    if isinstance(adapter, HttpAdapter):
+                        await stack.enter_async_context(adapter.lifespan())
+                yield
+        finally:
+            sessions.close()
 
     app = FastAPI(title='Secours IA – Sprint 1 (simulation)', version='0.2.0', lifespan=lifespan)
 
