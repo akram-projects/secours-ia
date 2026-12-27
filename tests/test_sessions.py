@@ -1,6 +1,7 @@
-"""Concurrency, lifetime and public API guarantees for one in-memory worker."""
+"""Concurrency, lifetime, persistence and public API guarantees for SQLite sessions."""
 
 import asyncio
+import sqlite3
 
 import httpx
 import pytest
@@ -8,8 +9,8 @@ from app.classifier import FixtureClassifier
 from app.config import Settings
 from app.main import create_app
 from app.models import Turn
-from app.protocol import JsonRepository, load_protocol
-from app.sessions import SessionError, SessionService
+from app.protocol import JsonRepository, load_protocol, payload
+from app.sessions import SessionError, SessionService, _hash_token
 from app.workflow import Workflow
 from fastapi.testclient import TestClient
 
@@ -187,3 +188,117 @@ def test_provider_error_is_distinguishable_without_disclosing_raw_error(provider
         assert view['error'] and view['error_code'] == code
         assert view['record'] is None and view['paused'] == (provider != 'classifier')
         assert view == c.get(path).json()
+
+
+def test_sqlite_persists_state_protocol_and_resumes_across_restart(tmp_path):
+    db_path = tmp_path / 'nested' / 'sessions.db'
+    protocol = load_protocol()
+    settings = Settings(session_db_path=str(db_path))
+
+    with TestClient(create_app(settings)) as c1:
+        started = c1.post('/api/sessions').json()
+        token = started['session_id']
+        path = '/api/sessions/' + token
+        r1 = c1.post(path + '/turn', json=MESSAGE.model_dump()).json()
+        assert r1['node'] == 'scene'
+        r2 = c1.post(
+            path + '/turn', json={'revision': r1['revision'], 'action': 'message', 'text': 'oui'}
+        ).json()
+        assert r2['pending'] == 'yes' and r2['node'] == 'scene'
+        isolated = c1.post('/api/sessions').json()['session_id']
+
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            'SELECT * FROM sessions WHERE token_hash = ?', (_hash_token(token),)
+        ).fetchone()
+        assert row is not None
+        assert row['protocol_id'] == protocol.id
+        assert row['protocol_version'] == protocol.version
+        assert row['node'] == 'scene'
+        assert row['pending'] == 'yes'
+        assert row['revision'] == r2['revision']
+        assert row['paused'] == 0
+
+    with TestClient(create_app(settings)) as c2:
+        restored = c2.get(path).json()
+        assert restored == r2
+        confirmed = c2.post(
+            path + '/turn', json={'revision': restored['revision'], 'action': 'confirm'}
+        ).json()
+        assert confirmed['node'] == 'adult'
+        assert confirmed['record'] == payload(protocol, 'adult')
+        assert c2.get('/api/sessions/' + isolated).json()['node'] == 'intake'
+
+
+def test_sqlite_expiration_and_deletion_survive_restart(tmp_path):
+    db_path = tmp_path / 'sessions.db'
+    now = 100.0
+    s1 = service(ttl=30, clock=lambda: now, db_path=db_path)
+    valid = s1.create().session_id
+    deleted = s1.create().session_id
+    s1.delete(deleted)
+    s1.close()
+
+    now = 120.0
+    s2 = service(ttl=30, clock=lambda: now, db_path=db_path)
+    assert s2.get(valid).node == 'intake'
+    with pytest.raises(SessionError, match='session_not_found'):
+        s2.get(deleted)
+    s2.close()
+
+    now = 131.0
+    s3 = service(ttl=30, clock=lambda: now, db_path=db_path)
+    with pytest.raises(SessionError, match='session_not_found'):
+        s3.get(valid)
+    s3.close()
+
+
+def test_sqlite_releases_stale_locks_and_guards_protocol_version(tmp_path):
+    db_path = tmp_path / 'sessions.db'
+    settings = Settings(session_db_path=str(db_path))
+
+    with TestClient(create_app(settings)) as c1:
+        token = c1.post('/api/sessions').json()['session_id']
+        stale_token = c1.post('/api/sessions').json()['session_id']
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE sessions SET running_action = 'message', running_id = 'crashed' WHERE token_hash = ?",
+            (_hash_token(token),),
+        )
+        conn.execute(
+            "UPDATE sessions SET protocol_version = '0.0-old' WHERE token_hash = ?",
+            (_hash_token(stale_token),),
+        )
+        conn.commit()
+
+    with TestClient(create_app(settings)) as c2:
+        r = c2.post(f'/api/sessions/{token}/turn', json=MESSAGE.model_dump())
+        assert r.status_code == 200 and r.json()['node'] == 'scene'
+        assert c2.get(f'/api/sessions/{stale_token}').status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_sqlite_concurrent_access_across_service_instances(tmp_path):
+    db_path = tmp_path / 'concurrent.db'
+    blocked = Blocked()
+    s1 = service(blocked, db_path=db_path)
+    s2 = service(db_path=db_path)
+    try:
+        token = s1.create().session_id
+        task = asyncio.create_task(s1.turn(token, MESSAGE))
+        await asyncio.wait_for(blocked.started.wait(), 2)
+        with pytest.raises(SessionError, match='turn_in_progress'):
+            await s2.turn(token, MESSAGE)
+        other = s2.create().session_id
+        assert other != token
+        paused = await s2.turn(token, Turn(revision=0, action='pause'))
+        assert paused.paused and paused.revision == 1
+        blocked.release.set()
+        with pytest.raises(SessionError, match='stale_revision'):
+            await task
+        assert s1.get(token).paused and s1.get(token).revision == 1
+    finally:
+        s1.close()
+        s2.close()
