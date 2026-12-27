@@ -11,8 +11,9 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal, cast
 
-from .decisions import Session
+from .decisions import FALLBACK, Session
 from .models import Action, Answer, CreatedSession, SessionView, Turn
+from .protocol import Protocol
 from .workflow import Workflow
 
 SessionCode = Literal[
@@ -146,15 +147,22 @@ class SessionService:
         row = cur.execute('SELECT * FROM sessions WHERE token_hash = ?', (token_hash,)).fetchone()
         if row is None:
             raise SessionError('session_not_found')
-        protocol = self.workflow.protocol
-        if row['protocol_id'] != protocol.id or row['protocol_version'] != protocol.version:
+        protocol = self._stored_protocol(row)
+        if protocol is None or row['protocol_version'] != protocol.version:
             raise SessionError('session_not_found')
         if row['node'] != 'intake' and row['node'] not in protocol.nodes:
             raise SessionError('session_not_found')
         return row
 
+    def _stored_protocol(self, row: sqlite3.Row) -> Protocol | None:
+        protocols = self.workflow.protocols.values()
+        return next((p for p in protocols if p.id == row['protocol_id']), None)
+
     def _to_entry(self, row: sqlite3.Row) -> Entry:
+        protocol = self._stored_protocol(row)
+        assert protocol is not None  # checked by _load
         session = Session(
+            emergency=None if row['node'] == 'intake' else protocol.emergency,
             node=row['node'],
             paused=bool(row['paused']),
             pending=cast(Answer | None, row['pending']),
@@ -173,7 +181,7 @@ class SessionService:
         token = secrets.token_urlsafe(32)
         token_hash = _hash_token(token)
         session, view = self.workflow.initial()
-        protocol = self.workflow.protocol
+        protocol = self.workflow.protocols[session.protocol]
         view_json = view.model_dump_json()
 
         with self._tx() as cur:
@@ -252,7 +260,7 @@ class SessionService:
             )
 
     def _commit(self, reserved: _Reservation, session: Session, view: SessionView) -> SessionView:
-        protocol = self.workflow.protocol
+        protocol = self.workflow.protocols[session.protocol]
         view_json = view.model_dump_json()
         with self._tx() as cur:
             now = self.clock()

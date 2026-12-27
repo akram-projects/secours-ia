@@ -3,11 +3,14 @@
 from typing import TypedDict, cast
 
 from .classifier import (
+    COMPATIBLE,
     LABELS,
     Classifier,
     Stage,
     conflicts_with_answer,
+    conflicts_with_emergency,
     safety_override,
+    signals,
 )
 from .decisions import INITIAL, SAFE, Decision, Interpretation, Session, decide, options
 from .models import Action, Record, SessionView, TurnFailure
@@ -23,13 +26,33 @@ class FlowState(TypedDict, total=False):
     reply: SessionView
 
 
+class Cards:
+    """Readiness probe covering the cards of every loaded protocol."""
+
+    def __init__(self, repositories: list[Repository]) -> None:
+        self.repositories = repositories
+
+    async def check(self) -> bool:
+        for repository in self.repositories:
+            if not await repository.check():
+                return False
+        return True
+
+
 class Workflow:
     def __init__(
-        self, protocol: Protocol, classifier: Classifier, repository: Repository, engine: str
+        self,
+        protocol: Protocol,
+        classifier: Classifier,
+        repository: Repository,
+        engine: str,
+        extra: tuple[tuple[Protocol, Repository], ...] = (),
     ) -> None:
-        self.protocol = protocol
+        books = ((protocol, repository), *extra)
+        self.protocols = {p.emergency: p for p, _ in books}
+        self.repositories = {p.emergency: r for p, r in books}
         self.classifier = classifier
-        self.repository = repository
+        self.cards = Cards([r for _, r in books])
         self.graph = None
         if engine == 'langgraph':
             from langgraph.graph import END, START, StateGraph
@@ -55,7 +78,7 @@ class Workflow:
             pending=session.pending,
             notice=decision.notice,
             record=record,
-            options=options(self.protocol, session),
+            options=options(self.protocols, session),
             error=decision.failure is not None,
             error_code=decision.failure,
         )
@@ -71,12 +94,17 @@ class Workflow:
         stage: Stage = 'intake'
         question = ''
         if session.node != 'intake':
-            node = self.protocol.nodes[session.node]
+            node = self.protocols[session.protocol].nodes[session.node]
             if session.pending or node.kind != 'question':
                 return {'label': 'changed'}
             stage, question = 'answer', node.text
 
         override = safety_override(text, stage)
+        if stage == 'intake':
+            # Refuse signals that no loaded protocol can handle.
+            found = signals(text)
+            if found and not any(found <= COMPATIBLE[e] for e in self.protocols):
+                override = 'unsupported'
         if override:
             return {'label': override}
         try:
@@ -88,11 +116,13 @@ class Workflow:
         # Plain uncertainty was handled locally. An unknown description could be a change.
         if stage == 'answer' and (label == 'unknown' or conflicts_with_answer(text, label)):
             return {'label': 'changed'}
+        if stage == 'intake' and conflicts_with_emergency(text, label):
+            return {'label': 'unsupported'}
         return {'label': label}
 
     async def transition(self, state: FlowState) -> FlowState:
         return {
-            'decision': decide(self.protocol, state['session'], state['action'], state['label'])
+            'decision': decide(self.protocols, state['session'], state['action'], state['label'])
         }
 
     async def retrieve(self, state: FlowState) -> FlowState:
@@ -101,8 +131,8 @@ class Workflow:
         record = None
         if not session.paused and session.node != 'intake':
             try:
-                record = await self.repository.get(session.node)
-                if record != payload(self.protocol, session.node):
+                record = await self.repositories[session.protocol].get(session.node)
+                if record != payload(self.protocols[session.protocol], session.node):
                     raise ProtocolMismatch('Fiche non conforme')
             except Exception as exc:  # noqa: BLE001 - fail closed for all repository adapters
                 failure: TurnFailure = (
@@ -121,7 +151,7 @@ class Workflow:
     async def run(
         self, session: Session, action: Action, text: str = ''
     ) -> tuple[Session, SessionView]:
-        if action not in options(self.protocol, session):
+        if action not in options(self.protocols, session):
             raise ValueError('Action non autorisée dans cet état')
         state: FlowState = {'session': session, 'action': action, 'text': text}
         if self.graph is not None:
