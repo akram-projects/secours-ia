@@ -9,7 +9,7 @@ from app.classifier import RemoteClassifier
 CASES=[
  ('intake','','Un adulte saigne abondamment du bras','bleeding'),
  ('intake','','Bonjour','non_emergency'),
- ('intake','','Il ne respire plus','unsupported'),
+ ('intake','','Il ne respire plus','cardiac_arrest'),
  ('intake','','Un enfant saigne abondamment','unsupported'),
  ('intake','','Que signifie une hémorragie externe ?','non_emergency'),
  ('intake','','Au secours !','unknown'),
