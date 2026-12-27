@@ -19,7 +19,13 @@ from .workflow import Workflow
 SessionCode = Literal[
     'session_not_found', 'session_capacity', 'stale_revision', 'invalid_action', 'turn_in_progress'
 ]
-INTERRUPT_PRIORITY: dict[Action, int] = {'change': 1, 'pause': 2}
+INTERRUPT_PRIORITY: dict[Action, int] = {
+    'change': 1,
+    'pause': 2,
+    'operator': 3,
+    'on_site': 4,
+    'close': 5,
+}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -161,6 +167,7 @@ class SessionService:
     def _to_entry(self, row: sqlite3.Row) -> Entry:
         protocol = self._stored_protocol(row)
         assert protocol is not None  # checked by _load
+        view = SessionView.model_validate_json(row['view_json'])
         session = Session(
             emergency=None if row['node'] == 'intake' else protocol.emergency,
             node=row['node'],
@@ -168,8 +175,10 @@ class SessionService:
             pending=cast(Answer | None, row['pending']),
             revision=row['revision'],
             clarifications=row['clarifications'],
+            relay=view.relay,
+            incident=view.incident,
+            observations=view.observations,
         )
-        view = SessionView.model_validate_json(row['view_json'])
         return Entry(
             session=session,
             view=view,

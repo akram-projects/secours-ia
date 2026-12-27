@@ -81,6 +81,9 @@ class Workflow:
             options=options(self.protocols, session),
             error=decision.failure is not None,
             error_code=decision.failure,
+            relay=session.relay,
+            incident=session.incident,
+            observations=session.observations,
         )
 
     def initial(self) -> tuple[Session, SessionView]:
@@ -142,7 +145,12 @@ class Workflow:
                 )
                 record = None
                 decision = Decision(
-                    Session(revision=session.revision, paused=True),
+                    Session(
+                        revision=session.revision,
+                        paused=True,
+                        incident=session.incident,
+                        observations=session.observations,
+                    ),
                     'Référentiel indisponible ou incohérent. ' + SAFE,
                     failure,
                 )
@@ -164,4 +172,4 @@ class Workflow:
     async def check(self) -> bool:
         # Exercise the actual runner without a persisted session, message or card lookup.
         state, view = await self.run(Session(), 'pause')
-        return state.paused and view.record is None and view.options == ('resume',)
+        return state.relay == 'call' and view.record is None and 'resume' in view.options
