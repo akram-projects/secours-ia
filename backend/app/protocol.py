@@ -40,10 +40,16 @@ class Node(ProtocolModel):
 class SafetyRules(ProtocolModel):
     required_checks: tuple[str, ...] = Field(min_length=1)
     referral: str
+    # Questions whose 'no' may lead somewhere other than the referral.
+    branches: tuple[str, ...] = ()
     max_clarifications: int = Field(strict=True, ge=0, le=1)
 
 
+Emergency = Literal['bleeding', 'cardiac_arrest', 'choking']
+
+
 class Protocol(ProtocolModel):
+    emergency: Emergency = 'bleeding'
     id: str
     version: str
     language: Literal['fr']
@@ -78,7 +84,8 @@ class Protocol(ProtocolModel):
             if node.kind == 'question':
                 if (
                     node.yes in (None, key, node.no)
-                    or node.no != referral
+                    or node.no is None
+                    or (node.no != referral and key not in self.safety.branches)
                     or node.unknown not in (key, referral)
                     or node.next is not None
                 ):
@@ -89,13 +96,17 @@ class Protocol(ProtocolModel):
             elif node.targets():
                 raise ValueError(f'Orientation non terminale ({key})')
 
+        for key in self.safety.branches:
+            if key in checks or key not in self.nodes or self.nodes[key].kind != 'question':
+                raise ValueError(f'Branchement invalide ({key})')
+
         # The first instruction must follow every declared check, in order.
         expected = self.entry
         for key in checks:
             if key != expected or self.nodes[key].kind != 'question':
                 raise ValueError(f'Étape obligatoire contournée ({key})')
             expected = self.nodes[key].target('yes')
-        if self.nodes[expected].kind != 'instruction':
+        if expected not in self.safety.branches and self.nodes[expected].kind != 'instruction':
             raise ValueError('La séquence des vérifications est incomplète')
 
         reachable = set()
@@ -120,6 +131,17 @@ class Protocol(ProtocolModel):
 
 def load_protocol() -> Protocol:
     return Protocol.model_validate_json((ROOT / 'data/protocol.json').read_text(encoding='utf-8'))
+
+
+def load_protocols() -> tuple[Protocol, ...]:
+    """Every JSON file in data/ is one protocol, with one per emergency."""
+    protocols = tuple(
+        Protocol.model_validate_json(path.read_text(encoding='utf-8'))
+        for path in sorted((ROOT / 'data').glob('*.json'))
+    )
+    if len({p.emergency for p in protocols}) != len(protocols):
+        raise ValueError('Un seul protocole par urgence')
+    return protocols
 
 
 def point_id(protocol: Protocol, node_id: str) -> str:
