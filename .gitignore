@@ -5,6 +5,3 @@ __pycache__/
 .venv/
 node_modules/
 playwright-report/
-*.db
-*.db-wal
-*.db-shm

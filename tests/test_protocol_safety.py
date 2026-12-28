@@ -7,7 +7,7 @@ import httpx
 import pytest
 from app import seed
 from app.config import ROOT
-from app.protocol import Protocol, load_protocol, load_protocols, payload, point_id
+from app.protocol import Protocol, load_protocol, payload, point_id
 from pydantic import ValidationError
 
 
@@ -71,7 +71,6 @@ raise SystemExit('Invalid manifest accepted')
 @pytest.mark.parametrize('corruption', [None, 'id', 'contact'])
 def test_seed_checks_the_id_and_entire_record(monkeypatch, corruption):
     protocol = load_protocol()
-    protocols = load_protocols()
     stored = {}
     real_client = httpx.Client
 
@@ -99,7 +98,6 @@ def test_seed_checks_the_id_and_entire_record(monkeypatch, corruption):
             seed.main()
     else:
         seed.main()
-        assert len(stored) == sum(len(p.nodes) for p in protocols)
-        for loaded in protocols:
-            for node in loaded.nodes:
-                assert stored[point_id(loaded, node)]['payload'] == payload(loaded, node)
+        assert len(stored) == len(protocol.nodes)
+        for node in protocol.nodes:
+            assert stored[point_id(protocol, node)]['payload'] == payload(protocol, node)
