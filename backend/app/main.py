@@ -16,7 +16,7 @@ from .classifier import Classifier, FixtureClassifier, RemoteClassifier
 from .config import ROOT, Settings
 from .http_client import HttpAdapter
 from .models import ApiError
-from .protocol import JsonRepository, Protocol, QdrantRepository, Repository, load_protocols
+from .protocol import JsonRepository, QdrantRepository, Repository, load_protocol
 from .sessions import SessionService
 from .workflow import Workflow
 
@@ -39,32 +39,27 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings.env()
     settings.validate()
-    protocol, *others = load_protocols()
+    protocol = load_protocol()
     if classifier is None:
         classifier = (
             FixtureClassifier() if settings.classifier == 'fixture' else RemoteClassifier(settings)
         )
-    def build(p: Protocol) -> Repository:
-        if settings.repository == 'json':
-            return JsonRepository(p)
-        return QdrantRepository(p, settings.qdrant_url, settings.qdrant_key)
-
-    repository = repository or build(protocol)
-    extra = tuple((p, build(p)) for p in others)
-    workflow = Workflow(protocol, classifier, repository, settings.graph, extra)
-    sessions = SessionService(workflow, db_path=settings.session_db_path)
+    if repository is None:
+        repository = (
+            JsonRepository(protocol)
+            if settings.repository == 'json'
+            else QdrantRepository(protocol, settings.qdrant_url, settings.qdrant_key)
+        )
+    workflow = Workflow(protocol, classifier, repository, settings.graph)
+    sessions = SessionService(workflow)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        sessions.release_stale_reservations()
-        try:
-            async with AsyncExitStack() as stack:
-                for adapter in (classifier, *workflow.repositories.values()):
-                    if isinstance(adapter, HttpAdapter):
-                        await stack.enter_async_context(adapter.lifespan())
-                yield
-        finally:
-            sessions.close()
+        async with AsyncExitStack() as stack:
+            for adapter in (classifier, repository):
+                if isinstance(adapter, HttpAdapter):
+                    await stack.enter_async_context(adapter.lifespan())
+            yield
 
     app = FastAPI(title='Secours IA – Sprint 1 (simulation)', version='0.2.0', lifespan=lifespan)
 

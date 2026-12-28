@@ -18,7 +18,6 @@ export function icon(name) {
 const labels = {
   yes: 'Oui', no: 'Non', unknown: 'Je ne sais pas', next: 'Suite',
   confirm: 'Confirmer', reject: 'Corriger', resume: 'Reprendre sans guidage professionnel',
-  operator: 'Un opérateur me guide', on_site: 'Les secours sont sur place', close: 'Terminer',
 };
 
 export function Header({view, busy, start, send}) {
