@@ -5,6 +5,7 @@ import json
 
 import httpx
 import pytest
+import app.main as main
 from app import health
 from app.classifier import FixtureClassifier, RemoteClassifier
 from app.config import Settings
@@ -13,6 +14,7 @@ from app.protocol import (
     JsonRepository,
     QdrantRepository,
     load_protocol,
+    load_protocols,
     payload,
     point_id,
 )
@@ -39,9 +41,21 @@ def test_local_dependencies(engine):
 @pytest.mark.parametrize(
     'failure', ['none', 'model', 'auth', 'wrong_id', 'missing', 'duplicate', 'tampered', 'offline']
 )
-def test_readiness_checks_provider_catalog_and_all_cards_without_inference(failure):
-    s = Settings(classifier='groq', groq_key='private-groq', allow_cloud=True, repository='qdrant')
+def test_readiness_checks_provider_catalog_and_all_cards_without_inference(failure, monkeypatch):
+    s = Settings(
+        classifier='groq',
+        groq_key='private-groq',
+        qdrant_key='private-read',
+        allow_cloud=True,
+        repository='qdrant',
+    )
     protocol = load_protocol()
+    protocols = load_protocols()
+    records = {
+        point_id(loaded, node_id): payload(loaded, node_id)
+        for loaded in protocols
+        for node_id in loaded.nodes
+    }
     calls = []
 
     def groq(req):
@@ -58,14 +72,15 @@ def test_readiness_checks_provider_catalog_and_all_cards_without_inference(failu
         calls.append(req.url.path)
         assert req.method == 'POST' and req.url.path.endswith('/points')
         assert req.headers['api-key'] == 'private-read' and 'authorization' not in req.headers
-        points = [
-            {'id': point_id(protocol, k), 'payload': payload(protocol, k)} for k in protocol.nodes
+        request = json.loads(req.content)
+        assert set(request['ids']) in [
+            {point_id(loaded, k) for k in loaded.nodes} for loaded in protocols
         ]
-        assert json.loads(req.content) == {
-            'ids': [p['id'] for p in points],
-            'with_payload': True,
-            'with_vector': False,
-        }
+        points = [
+            {'id': card_id, 'payload': records[card_id]} for card_id in request['ids']
+        ]
+        assert set(request) == {'ids', 'with_payload', 'with_vector'}
+        assert request['with_payload'] is True and request['with_vector'] is False
         if failure == 'missing':
             points.pop()
         if failure == 'wrong_id':
@@ -78,6 +93,10 @@ def test_readiness_checks_provider_catalog_and_all_cards_without_inference(failu
             raise httpx.ConnectError('private')
         return httpx.Response(200, json={'result': points[::-1]})
 
+    def build_qdrant(p, url, key):
+        return QdrantRepository(p, url, key, httpx.MockTransport(qdrant))
+
+    monkeypatch.setattr(main, 'QdrantRepository', build_qdrant)
     classifier = RemoteClassifier(s, httpx.MockTransport(groq))
     repo = QdrantRepository(protocol, 'http://test', 'private-read', httpx.MockTransport(qdrant))
     with TestClient(create_app(s, classifier=classifier, repository=repo)) as client:
@@ -91,7 +110,14 @@ def test_readiness_checks_provider_catalog_and_all_cards_without_inference(failu
             'classifier': failure not in ('auth', 'model'),
             'repository': failure in ('none', 'auth', 'model'),
         }
-        assert len(calls) == 2
+        expected_qdrant_checks = 1 if failure in (
+            'wrong_id',
+            'missing',
+            'duplicate',
+            'tampered',
+            'offline',
+        ) else len(protocols)
+        assert len(calls) == 1 + expected_qdrant_checks
 
 
 @pytest.mark.asyncio
