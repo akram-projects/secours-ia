@@ -19,6 +19,8 @@ services:
       PROTOCOL_REPOSITORY: qdrant
       QDRANT_URL: http://qdrant:6333
       QDRANT_READ_KEY: ${QDRANT_READ_KEY:?set QDRANT_READ_KEY}
+      SESSION_DB_PATH: ${SESSION_DB_PATH:-/data/sessions.db}
+    volumes: [session_data:/data]
     depends_on: [qdrant]
     ports: ["127.0.0.1:8000:8000"]
     networks: [private, egress]
@@ -32,6 +34,7 @@ services:
     networks: [private]
 volumes:
   qdrant_data:
+  session_data:
 networks:
   private:
     internal: true

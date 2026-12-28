@@ -1,0 +1,72 @@
+{
+  "emergency": "cardiac_arrest",
+  "id": "cardiac_arrest_adult_simple",
+  "version": "0.2-demo",
+  "language": "fr",
+  "approval": "draft_simulation_only",
+  "source": "https://www.resuscitationjournal.com/article/S0300-9572(25)00283-7/fulltext",
+  "scope": "Adulte supposé, scène sûre, personne ne répond pas et ne respire pas normalement. Parcours de simulation uniquement ; la réanimation réelle doit suivre les consignes du répartiteur et des professionnels.",
+  "entry": "scene",
+  "safety": {
+    "required_checks": ["scene", "adult", "response", "breathing"],
+    "referral": "refer",
+    "branches": ["cpr_monitor"],
+    "max_clarifications": 1
+  },
+  "nodes": {
+    "scene": {
+      "kind": "question",
+      "text": "La scène est-elle sûre pour vous ?",
+      "contact": "Appelez les secours ou demandez à une autre personne de le faire sans attendre.",
+      "yes": "adult",
+      "no": "refer",
+      "unknown": "scene"
+    },
+    "adult": {
+      "kind": "question",
+      "text": "La personne semble-t-elle être un adulte ?",
+      "yes": "response",
+      "no": "refer",
+      "unknown": "adult"
+    },
+    "response": {
+      "kind": "question",
+      "text": "La personne ne répond-elle pas et ne réagit-elle pas quand vous lui parlez ou la stimulez ?",
+      "yes": "breathing",
+      "no": "refer",
+      "unknown": "response"
+    },
+    "breathing": {
+      "kind": "question",
+      "text": "La personne ne respire-t-elle pas ou sa respiration est-elle anormale, comme des halètements irréguliers ?",
+      "yes": "cpr_start",
+      "no": "refer",
+      "unknown": "breathing"
+    },
+    "cpr_start": {
+      "kind": "instruction",
+      "text": "Simulation : commencez la réanimation selon les consignes du répartiteur, en alternant compressions thoraciques et insufflations si vous êtes formé et équipé.",
+      "next": "cpr_monitor"
+    },
+    "cpr_monitor": {
+      "kind": "question",
+      "text": "La personne respire-t-elle normalement et répond-elle désormais ?",
+      "yes": "recovery",
+      "no": "cpr_continue",
+      "unknown": "refer"
+    },
+    "cpr_continue": {
+      "kind": "instruction",
+      "text": "Simulation : poursuivez la réanimation sans interruption et suivez immédiatement les consignes du répartiteur ou des professionnels.",
+      "next": "cpr_monitor"
+    },
+    "recovery": {
+      "kind": "terminal",
+      "text": "Si la personne respire normalement et répond, suspendez le parcours et laissez les professionnels prendre en charge. Ne quittez pas la personne en attendant."
+    },
+    "refer": {
+      "kind": "terminal",
+      "text": "Situation non couverte ou incertaine. Contactez les secours et suivez leurs consignes. Aucun geste spécifique supplémentaire ne sera proposé."
+    }
+  }
+}
