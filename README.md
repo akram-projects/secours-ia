@@ -32,7 +32,7 @@ docker compose up -d --build qdrant api
 docker compose --profile tools run --build --rm seed
 ```
 
-La deuxième commande charge et vérifie toutes les fiches des protocoles présents dans `backend/data/`. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version du protocole.
+La deuxième commande charge et vérifie **9 fiches**. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version du protocole.
 
 ### 4. Essayer le parcours
 

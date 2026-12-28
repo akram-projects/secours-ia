@@ -5,6 +5,3 @@
 .venv
 .pytest_cache
 playwright-report/
-*.db
-*.db-wal
-*.db-shm

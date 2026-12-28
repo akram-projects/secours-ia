@@ -1,71 +1,22 @@
 import {request, submitTurn} from './api.js';
 
 const {useState, useEffect, useRef} = React;
-const STORAGE_KEY = 'secoursia.session_id';
 const initial = {view: null, health: null, busy: 'start', error: '', replies: []};
-
-function readToken() {
-  try {
-    return window.sessionStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeToken(value) {
-  try {
-    window.sessionStorage.setItem(STORAGE_KEY, value);
-  } catch {
-    // Ignore storage restrictions (private mode / blocked storage).
-  }
-}
-
-function clearToken() {
-  try {
-    window.sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore storage restrictions.
-  }
-}
 
 export function useSession() {
   const [state, setState] = useState(initial);
   const token = useRef(null);
   const pending = useRef(null);
 
-  async function init(forceNew = false) {
+  async function start() {
     if (pending.current) return;
     pending.current = {action: 'start'};
     setState(initial);
     try {
       const health = await request('/health');
-      const existing = token.current || readToken();
-      if (forceNew) {
-        token.current = null;
-        clearToken();
-        if (existing) {
-          try {
-            await request('/sessions/' + existing, 'DELETE');
-          } catch (error) {
-            if (error.status !== 404) throw error;
-          }
-        }
-      } else if (existing) {
-        try {
-          const view = await request('/sessions/' + existing);
-          token.current = existing;
-          writeToken(existing);
-          setState({...initial, view, health, busy: null});
-          return;
-        } catch (error) {
-          if (error.status !== 404) throw error;
-          token.current = null;
-          clearToken();
-        }
-      }
+      if (token.current) await request('/sessions/' + token.current, 'DELETE');
       const {session_id, ...view} = await request('/sessions', 'POST');
       token.current = session_id;
-      writeToken(session_id);
       setState({...initial, view, health, busy: null});
     } catch {
       setState({...initial, busy: null, error: 'Connexion indisponible. Réessayez dans un instant.'});
@@ -74,15 +25,7 @@ export function useSession() {
     }
   }
 
-  function start() {
-    return init(true);
-  }
-
-  function restore() {
-    return init(false);
-  }
-
-  useEffect(() => { restore(); }, []);
+  useEffect(() => { start(); }, []);
 
   async function send(action, text = '') {
     if (!state.view?.options.includes(action)) return;
@@ -104,10 +47,6 @@ export function useSession() {
       setState({...state, view, synced, replies, busy: null});
     } catch (error) {
       if (!active()) return;
-      if (error.status === 404) {
-        token.current = null;
-        clearToken();
-      }
       setState({...initial, busy: null, error: error.status === 404
         ? 'Session expirée. Démarrez une nouvelle simulation.'
         : 'Guidage interrompu. Contactez les secours. Démarrez une nouvelle simulation pour réessayer.'});
@@ -116,5 +55,5 @@ export function useSession() {
     }
   }
 
-  return {...state, start, restore, send};
+  return {...state, start, send};
 }
