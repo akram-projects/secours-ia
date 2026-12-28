@@ -6,33 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import TypedDict
 
 Action = Literal[
-    'message',
-    'yes',
-    'no',
-    'unknown',
-    'next',
-    'confirm',
-    'reject',
-    'pause',
-    'resume',
-    'change',
-    'operator',
-    'on_site',
-    'close',
+    'message', 'yes', 'no', 'unknown', 'next', 'confirm', 'reject', 'pause', 'resume', 'change'
 ]
 Answer = Literal['yes', 'no']
-# 'call' means a call was started and its result is unknown.
-Relay = Literal['call', 'operator', 'on_site', 'closed']
-Incident = Literal['bleeding', 'cardiac_arrest', 'choking']
 TurnFailure = Literal['classifier_unavailable', 'protocol_unavailable', 'protocol_mismatch']
-
-
-class Observation(TypedDict):
-    """An answer confirmed by the witness, not a medical finding."""
-
-    emergency: Incident
-    node_id: str
-    answer: Answer
 
 
 class Record(TypedDict):
@@ -73,9 +50,6 @@ class SessionView(BaseModel):
     options: tuple[Action, ...]
     error: bool
     error_code: TurnFailure | None
-    relay: Relay | None = None
-    incident: Incident | None = None
-    observations: tuple[Observation, ...] = ()
 
 
 class CreatedSession(SessionView):
