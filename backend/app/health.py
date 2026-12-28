@@ -25,7 +25,7 @@ async def readiness(workflow: Workflow) -> Readiness:
     classifier, graph, repository = await asyncio.gather(
         _probe(workflow.classifier),
         _probe(workflow),
-        _probe(workflow.repository),
+        _probe(workflow.cards),
     )
     return Readiness(
         status='ready' if classifier and graph and repository else 'unavailable',

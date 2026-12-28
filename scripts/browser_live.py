@@ -160,6 +160,11 @@ def exercise(page):
     expect(button('Reprendre sans guidage professionnel')).to_be_enabled()
     expect(page.locator('.instruction')).to_have_count(0)
 
+    # Reloading preserves the valid session state.
+    page.reload()
+    expect(button('Reprendre sans guidage professionnel')).to_be_enabled()
+    expect(current).to_contain_text('le guidage est suspendu')
+
 
 def exercise_pwa(page):
     message = page.get_by_label('Message')
@@ -177,6 +182,8 @@ def exercise_pwa(page):
     expect(message).to_have_count(0)
     page.context.set_offline(False)
     page.get_by_role('button', name='Réessayer').click()
+    expect(page.get_by_role('button', name='Reprendre sans guidage professionnel')).to_be_enabled()
+    page.get_by_role('button', name='Nouvelle session').click()
     expect(message).to_be_enabled()
     expect(page.get_by_text('Démo', exact=True)).to_be_visible()
 
@@ -189,6 +196,7 @@ def main():
         'CLASSIFIER': 'fixture',
         'GRAPH_ENGINE': 'python',
         'PROTOCOL_REPOSITORY': 'json',
+        'SESSION_DB_PATH': str(REPORT / 'browser-sessions.db'),
     }
     REPORT.mkdir(exist_ok=True)
     with open(REPORT / 'browser-server.log', 'w') as log:

@@ -11,7 +11,7 @@ def groq_settings():
     return Settings(classifier='groq', allow_cloud=True, groq_key='test-key')
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('stage,expected,label',[('intake',['bleeding','unsupported','non_emergency','unknown'],'bleeding'),('answer',['yes','no','unknown','changed'],'changed')])
+@pytest.mark.parametrize('stage,expected,label',[('intake',['bleeding','cardiac_arrest','choking','unsupported','non_emergency','unknown'],'bleeding'),('answer',['yes','no','unknown','changed'],'changed')])
 async def test_groq_http_contract(stage,expected,label):
     def handler(req):
         assert str(req.url)=='https://api.groq.com/openai/v1/chat/completions'

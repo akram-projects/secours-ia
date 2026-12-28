@@ -5,7 +5,7 @@ const h = React.createElement;
 
 function App() {
   const session = useSession();
-  const {view, busy, error, replies, start} = session;
+  const {view, busy, error, replies, restore} = session;
   const current = React.useRef(null);
 
   React.useEffect(() => {
@@ -23,7 +23,7 @@ function App() {
           busy && h('p', {className: 'loading'}, busy === 'start' ? 'Connexion…' : 'Traitement…'),
           error && h('p', {className: 'error', role: 'alert'}, error),
           !busy && view && h(Current, session)),
-        error && h('button', {className: 'primary', onClick: start}, 'Réessayer'),
+        error && h('button', {className: 'primary', onClick: restore}, 'Réessayer'),
         !busy && view && h(Responses, {...session, key: view.revision}),
         !busy && view && h(Recent, {replies}))),
     h(Footer, {record: busy ? null : view?.record}));
