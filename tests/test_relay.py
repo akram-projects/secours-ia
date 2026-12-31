@@ -41,6 +41,8 @@ async def test_guidance_is_blocked_during_relay(engine, actions, relay, options)
     flow = workflow(engine)
     session, view = await play(flow, 'message', 'yes', *actions)
     assert (view.relay, view.options, view.record) == (relay, options, None)
+    if relay == 'call':
+        assert 'Issue de l’appel inconnue' in view.notice
     with pytest.raises(ValueError):
         await flow.run(session, 'yes')
 

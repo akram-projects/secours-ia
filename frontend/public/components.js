@@ -21,7 +21,26 @@ const labels = {
   operator: 'Un opérateur me guide', on_site: 'Les secours sont sur place', close: 'Terminer',
 };
 
-export function Header({view, busy, start, send}) {
+// Maroc · Allo SAMU · https://sehati.gov.ma/numeros_utiles
+const SAMU = '141';
+
+export function Header({view, busy, start, send, pauseForCall}) {
+  const lastClick = React.useRef(-Infinity);
+  function dial(event) {
+    const now = performance.now();
+    if (event.detail > 1 || now - lastClick.current < 1000) return;
+    lastClick.current = now;
+    // Masquer la fiche avant de quitter la page, sans attendre le réseau.
+    ReactDOM.flushSync(pauseForCall);
+    const link = document.createElement('a');
+    link.href = 'tel:' + SAMU;
+    try {
+      link.click();
+    } catch {
+      // Certains navigateurs refusent tel: sans signaler l'échec. Afficher
+      // dans tous les cas la possibilité de composer le numéro manuellement.
+    }
+  }
   const change = view?.options.includes('change') && (view.revision > 0 || busy);
   return h('header', null, h('div', {className: 'toolbar'},
     h('div', {className: 'brand'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
@@ -31,18 +50,24 @@ export function Header({view, busy, start, send}) {
       title: 'Nouvelle session'}, icon('reset'), h('span', null, 'Nouvelle session')),
     change && h('button', {className: 'change', disabled: ['change', 'pause'].includes(busy),
       onClick: () => send('change')}, icon('change'), 'La situation a changé'),
-    h('button', {className: 'call', disabled: !view?.options.includes('pause') || busy === 'pause',
-      onClick: () => send('pause'), 'aria-description': 'Suspend le guidage. Aucun appel réel.'},
-      icon('phone'), 'Simuler l’appel')));
+    h('button', {className: 'call', onClick: dial,
+      'aria-label': 'SAMU ' + SAMU + ' (Maroc) · Ouvrir le composeur',
+      'aria-description': 'Numéro réel. Suspend le guidage et ouvre le composeur. À réserver aux urgences.'},
+      icon('phone'), h('span', null, 'SAMU ' + SAMU, h('small', null, 'Maroc · N° réel')))));
+}
+
+export function DialerHelp() {
+  return h('p', {className: 'dialer-help'}, 'Si le composeur ne s’ouvre pas, composez le ' +
+    SAMU + ' sur un téléphone (SAMU Maroc). N’appelez pas pour un exercice.');
 }
 
 export function Footer({record}) {
   return h('footer', null,
     h('p', null, 'Consignes non validées médicalement.'),
     h('details', null, h('summary', null, 'À propos de SecoursIA'),
-      h('p', null, 'Exercice de premiers secours sur adulte. Aucun appel réel.'),
-      h('p', null, 'En cas d’urgence réelle, contactez les secours.'),
-      h('p', null, 'Numéros indicatifs à vérifier · 141 (SAMU), 15 (Protection civile), 112 (mobile)'),
+      h('p', null, 'Exercice de premiers secours sur adulte. Le bouton SAMU ouvre le composeur avec un numéro réel. Vous décidez de lancer l’appel.'),
+      h('p', null, 'Maroc · SAMU ' + SAMU + ' · ',
+        h('a', {href: 'https://sehati.gov.ma/numeros_utiles', target: '_blank', rel: 'noreferrer'}, 'Source officielle Sehati')),
       record && h('p', {className: 'reference'},
         'Protocole ' + record.protocol_id + ' · Version ' + record.version + ' · Étape ' + record.node_id)));
 }

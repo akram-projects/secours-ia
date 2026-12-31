@@ -22,7 +22,7 @@ Action = Literal[
     'close',
 ]
 Answer = Literal['yes', 'no']
-# 'call' means a call was started and its result is unknown.
+# 'call' records the witness's intent only. Dialing and connection are unverified.
 Relay = Literal['call', 'operator', 'on_site', 'closed']
 Incident = Literal['bleeding', 'cardiac_arrest', 'choking']
 TurnFailure = Literal['classifier_unavailable', 'protocol_unavailable', 'protocol_mismatch']

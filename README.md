@@ -1,8 +1,14 @@
 # SecoursIA
 
-SecoursIA est une application web de simulation de premiers secours développée par l’équipe 18. Au sprint 1, vous jouez le rôle d’un témoin face à une hémorragie externe sévère chez un adulte. Vous décrivez la situation en français et suivez un protocole interactif.
+SecoursIA est une application web de simulation de premiers secours développée par l’équipe 18. Vous décrivez une situation fictive en français et suivez un parcours pour adulte (hémorragie, suspicion d’arrêt cardiaque ou étouffement).
 
-> **Exercice fictif uniquement.** Les consignes ne sont pas validées médicalement. L’application ne passe aucun appel. N’utilisez pas de données personnelles.
+> **Exercice fictif uniquement.** Les consignes ne sont pas validées médicalement. N’utilisez pas de données personnelles. Le bouton **SAMU 141** ouvre le composeur avec un numéro réel. Ne lancez aucun appel pour un exercice.
+
+## Appel et reprise au Maroc
+
+Le bouton **SAMU 141** utilise le numéro d’aide médicale urgente indiqué par [Sehati](https://sehati.gov.ma/numeros_utiles) et le [ministère de la Santé](https://www.sante.gov.ma/Pages/actualites.aspx?idactu=749). La destination est fixe. Le bouton suspend le guidage et demande au téléphone d’ouvrir le composeur. Vous décidez de lancer l’appel. La fiche hémorragie `0.2-demo` conserve son rappel de simulation en attendant la validation d’une nouvelle version.
+
+Au retour dans le même onglet, même après rechargement, l’application vérifie la session. Elle ne connaît pas l’issue de l’appel. Si un professionnel vous guide, indiquez le relais et suivez ses consignes. Sinon, **Reprendre sans guidage professionnel** démarre une nouvelle évaluation. En cas de coupure, **Réessayer** synchronise la pause sans rouvrir le composeur. La restauration nécessite le stockage de session du navigateur et une session serveur encore valide.
 
 ## Démarrer avec Docker Compose
 

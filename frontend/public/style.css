@@ -68,7 +68,7 @@ header {
 .reset span { display: none; }
 .change { order: 1; width: 100%; background: var(--wash); color: #085850; }
 .call { background: #c03537; color: white; padding-inline: .65rem; }
-.call:disabled { background: #865559; opacity: 1; }
+.call small { display: block; font-size: .7rem; font-weight: 500; }
 
 main, footer { width: min(43rem, 100% - 1.5rem); margin-inline: auto; }
 main { margin-top: clamp(1rem, 4vh, 3rem); }
@@ -87,6 +87,8 @@ main { margin-top: clamp(1rem, 4vh, 3rem); }
 h1 { font-size: clamp(1.3rem, 4vw, 1.75rem); line-height: 1.26; letter-spacing: -.028em; }
 .welcome h1 { font-size: clamp(1.55rem, 5vw, 2.25rem); letter-spacing: -.04em; }
 .notice { color: var(--muted); }
+.dialer-help { color: var(--muted); margin-top: .75rem; }
+footer a { color: var(--teal); }
 .welcome .notice { max-width: 28rem; text-wrap: balance; }
 .loading { text-align: center; color: var(--muted); padding-block: 2.5rem; }
 .error { color: #9d2d30; margin-bottom: 1rem; }

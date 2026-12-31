@@ -30,8 +30,9 @@ export async function submitTurn(token, revision, action, text, active) {
     if (!active() || current.paused) return {view: current, synced: true};
     // An interrupt must still take effect if a previous reply just committed.
     // Never apply stale free text to a different question.
-    if (['change', 'pause', 'message'].includes(action)) {
-      return {view: await submit(current.revision, action === 'pause' ? 'pause' : 'change')};
+    const interrupt = action === 'message' ? 'change' : action;
+    if (['change', 'pause'].includes(interrupt) && current.options.includes(interrupt)) {
+      return {view: await submit(current.revision, interrupt)};
     }
     return {view: current, synced: true};
   }

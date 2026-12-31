@@ -16,9 +16,20 @@ REPORT = ROOT / 'playwright-report'
 URL = 'http://127.0.0.1:8765'
 DESCRIPTION = 'Un adulte saigne abondamment du bras'
 CHANGE = 'La situation a changé'
+CALL = 'SAMU 141 (Maroc) · Ouvrir le composeur'
+RESUME = 'Reprendre sans guidage professionnel'
 
 
 def exercise(page):
+    # Neutraliser le composeur avant de charger l'application, y compris au rechargement.
+    page.add_init_script("""
+        window.dials = [];
+        const click = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+            if (this.protocol !== 'tel:') return click.call(this);
+            window.dials.push([this.href, !!document.querySelector('.instruction')]);
+        };
+    """)
     REPORT.mkdir(exist_ok=True)
     protocol = json.loads((ROOT / 'backend/data/protocol.json').read_text(encoding='utf-8'))
     current = page.locator('.current')
@@ -70,7 +81,7 @@ def exercise(page):
         page.set_viewport_size({'width': width, 'height': 740})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         expect(message).to_be_in_viewport()
-        expect(button('Simuler l’appel')).to_be_in_viewport()
+        expect(button(CALL)).to_be_in_viewport()
     page.set_viewport_size({'width': 390, 'height': 844})
     expect(message).to_be_in_viewport()
     page.screenshot(path=str(REPORT / 'ui-start.png'), full_page=True)
@@ -84,7 +95,7 @@ def exercise(page):
     expect(reference).to_be_visible()
     expect(reference).to_contain_text(protocol['version'])
     expect(reference).to_contain_text('Étape scene')
-    expect(page.get_by_text('141 (SAMU)', exact=False)).to_be_visible()
+    expect(page.get_by_text('Maroc · SAMU 141', exact=False)).to_be_visible()
     about.click()
     send('oui')
     expect(current).to_contain_text('La scène est-elle sûre pour vous ?')
@@ -95,11 +106,13 @@ def exercise(page):
     check_step('pressure')
     expect(button(CHANGE)).to_be_enabled()
     page.screenshot(path=str(REPORT / 'ui-guidance.png'), full_page=True)
-    button('Simuler l’appel').click()
-    expect(current).to_contain_text('le guidage est suspendu')
+    assert page.evaluate('window.dials.length') == 0
+    button(CALL).dblclick()
+    assert page.evaluate('window.dials') == [['tel:141', False]]
+    expect(current).to_contain_text('Issue de l’appel inconnue')
     expect(page.locator('.instruction')).to_have_count(0)
     expect(button(CHANGE)).to_have_count(0)
-    button('Reprendre sans guidage professionnel').click()
+    button(RESUME).click()
     send('Il ne respire plus')
     expect(current).to_contain_text('Aucun geste spécifique')
     button('Nouvelle session').click()
@@ -154,16 +167,33 @@ def exercise(page):
     hold_response('message')
     send(DESCRIPTION)
     page.wait_for_function("typeof window.releaseReply === 'function'")
-    button('Simuler l’appel').click()
-    expect(current).to_contain_text('le guidage est suspendu')
+    button(CALL).click()
+    expect(current).to_contain_text('Issue de l’appel inconnue')
     page.evaluate('window.releaseReply()')
-    expect(button('Reprendre sans guidage professionnel')).to_be_enabled()
+    expect(button(RESUME)).to_be_enabled()
     expect(page.locator('.instruction')).to_have_count(0)
 
     # Reloading preserves the valid session state.
     page.reload()
-    expect(button('Reprendre sans guidage professionnel')).to_be_enabled()
-    expect(current).to_contain_text('le guidage est suspendu')
+    expect(button(RESUME)).to_be_enabled()
+    expect(current).to_contain_text('Issue de l’appel inconnue')
+    assert page.evaluate('window.dials.length') == 0
+    button('Un opérateur me guide').click()
+    expect(current).to_contain_text('Un opérateur vous guide')
+    button(RESUME).click()
+    expect(message).to_be_enabled()
+    send(DESCRIPTION)
+    send('oui')
+    expect(button('Confirmer « Oui »')).to_be_enabled()
+    page.reload()
+    expect(button('Confirmer « Oui »')).to_be_enabled()
+    # Simuler la suspension de la page avant l'envoi de la pause.
+    page.evaluate("window.fetch = () => new Promise(() => {})")
+    button(CALL).click()
+    expect(page.locator('.instruction')).to_have_count(0)
+    page.reload()
+    expect(current).to_contain_text('Issue de l’appel inconnue')
+    assert page.evaluate('window.dials.length') == 0
 
 
 def exercise_pwa(page):

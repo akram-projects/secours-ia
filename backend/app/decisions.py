@@ -15,7 +15,7 @@ FALLBACK: Emergency = 'bleeding'
 SAFE = 'Contactez les secours et suivez leurs consignes. Aucun geste spécifique n’est proposé.'
 INITIAL = 'Décrivez une urgence fictive. Pour une urgence réelle, contactez les secours.'
 CHANGE = 'Évaluation interrompue. Contactez les secours. Décrivez la situation actuelle.'
-PAUSE = 'Appel simulé : le guidage est suspendu. Priorité aux professionnels.'
+PAUSE = 'Guidage suspendu. Issue de l’appel inconnue. Suivez en priorité les consignes des secours.'
 RELAYS: dict[Action, tuple[Relay, str]] = {
     'pause': ('call', PAUSE),
     'operator': ('operator', 'Un opérateur vous guide. Suivez uniquement ses consignes.'),
