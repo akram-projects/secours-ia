@@ -8,7 +8,19 @@ from starlette.exceptions import HTTPException as HttpError
 
 from .config import Settings
 from .health import readiness
-from .models import ApiError, CreatedSession, Health, Readiness, SessionView, Turn
+from .models import (
+    ApiError,
+    Bilan,
+    CreatedSession,
+    DeclaredGesture,
+    GestureInput,
+    Health,
+    LocationInput,
+    LocationView,
+    Readiness,
+    SessionView,
+    Turn,
+)
 from .sessions import SessionCode, SessionError, SessionService
 
 ERRORS: dict[SessionCode, tuple[int, str]] = {
@@ -85,6 +97,37 @@ def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> N
     )
     async def turn(token: str, body: Turn) -> SessionView:
         return await sessions.turn(token, body)
+
+    @router.put(
+        '/sessions/{token}/location',
+        responses={
+            404: {'model': ApiError},
+            409: {'model': ApiError},
+            422: {'model': ApiError},
+        },
+    )
+    async def put_location(token: str, body: LocationInput) -> LocationView:
+        return sessions.set_location(token, body)
+
+    @router.get('/sessions/{token}/location', responses={404: {'model': ApiError}})
+    async def get_location(token: str) -> LocationView:
+        return sessions.get_location(token)
+
+    @router.post(
+        '/sessions/{token}/gestures',
+        status_code=201,
+        responses={
+            404: {'model': ApiError},
+            409: {'model': ApiError},
+            422: {'model': ApiError},
+        },
+    )
+    async def post_gesture(token: str, body: GestureInput) -> DeclaredGesture:
+        return sessions.declare_gesture(token, body)
+
+    @router.get('/sessions/{token}/bilan', responses={404: {'model': ApiError}})
+    async def get_bilan(token: str) -> Bilan:
+        return sessions.get_bilan(token)
 
     @router.delete('/sessions/{token}', status_code=204)
     async def delete(token: str) -> Response:

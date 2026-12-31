@@ -11,8 +11,22 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal, cast
 
-from .decisions import FALLBACK, Session
-from .models import Action, Answer, CreatedSession, SessionView, Turn
+from pydantic import TypeAdapter
+
+from .bilan import build_bilan, normalize_location, unknown_location
+from .decisions import MAX_OBSERVATIONS, Session
+from .models import (
+    Action,
+    Answer,
+    Bilan,
+    CreatedSession,
+    DeclaredGesture,
+    GestureInput,
+    LocationInput,
+    LocationView,
+    SessionView,
+    Turn,
+)
 from .protocol import Protocol
 from .workflow import Workflow
 
@@ -38,6 +52,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     revision INTEGER NOT NULL,
     clarifications INTEGER NOT NULL,
     view_json TEXT NOT NULL,
+    location_json TEXT,
+    gestures_json TEXT NOT NULL DEFAULT '[]',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     expires_at REAL NOT NULL,
@@ -46,6 +62,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at);
 """
+
+_GESTURE_LIST = TypeAdapter(tuple[DeclaredGesture, ...])
 
 
 class SessionError(Exception):
@@ -112,6 +130,11 @@ class SessionService:
             conn.execute('PRAGMA journal_mode = WAL')
             conn.execute('PRAGMA synchronous = NORMAL')
         conn.executescript(_SCHEMA)
+        cols = {row['name'] for row in conn.execute('PRAGMA table_info(sessions)').fetchall()}
+        if 'location_json' not in cols:
+            conn.execute('ALTER TABLE sessions ADD COLUMN location_json TEXT')
+        if 'gestures_json' not in cols:
+            conn.execute("ALTER TABLE sessions ADD COLUMN gestures_json TEXT NOT NULL DEFAULT '[]'")
         return conn
 
     def _connection(self) -> sqlite3.Connection:
@@ -231,6 +254,79 @@ class SessionService:
             self._purge(cur, self.clock())
             row = self._load(cur, token_hash)
             return self._to_entry(row).view
+
+    def set_location(self, token: str, location: LocationInput) -> LocationView:
+        token_hash = _hash_token(token)
+        with self._tx() as cur:
+            now = self.clock()
+            self._purge(cur, now)
+            row = self._load(cur, token_hash)
+            entry = self._to_entry(row)
+            if entry.session.relay == 'closed':
+                raise SessionError('invalid_action')
+            saved = normalize_location(location, now)
+            cur.execute(
+                """
+                UPDATE sessions
+                SET location_json = ?, updated_at = ?, expires_at = ?
+                WHERE token_hash = ?
+                """,
+                (saved.model_dump_json(), now, now + self.ttl, token_hash),
+            )
+            return saved
+
+    def get_location(self, token: str) -> LocationView:
+        token_hash = _hash_token(token)
+        with self._tx() as cur:
+            self._purge(cur, self.clock())
+            row = self._load(cur, token_hash)
+            raw = row['location_json']
+            return LocationView.model_validate_json(raw) if raw else unknown_location()
+
+    def declare_gesture(self, token: str, gesture: GestureInput) -> DeclaredGesture:
+        token_hash = _hash_token(token)
+        with self._tx() as cur:
+            now = self.clock()
+            self._purge(cur, now)
+            row = self._load(cur, token_hash)
+            entry = self._to_entry(row)
+            if entry.session.relay == 'closed':
+                raise SessionError('invalid_action')
+            emergency = gesture.emergency or entry.session.incident
+            if emergency is None or emergency not in self.workflow.protocols:
+                raise SessionError('invalid_action')
+            node = self.workflow.protocols[emergency].nodes.get(gesture.node_id)
+            if node is None or node.kind != 'instruction':
+                raise SessionError('invalid_action')
+            existing = _GESTURE_LIST.validate_json(row['gestures_json'])
+            declared = DeclaredGesture(
+                emergency=emergency,
+                node_id=gesture.node_id,
+                text=node.text,
+                declared_at=now,
+            )
+            updated = (*existing, declared)[-MAX_OBSERVATIONS:]
+            cur.execute(
+                """
+                UPDATE sessions
+                SET gestures_json = ?, updated_at = ?, expires_at = ?
+                WHERE token_hash = ?
+                """,
+                (_GESTURE_LIST.dump_json(updated).decode('utf-8'), now, now + self.ttl, token_hash),
+            )
+            return declared
+
+    def get_bilan(self, token: str) -> Bilan:
+        token_hash = _hash_token(token)
+        with self._tx() as cur:
+            now = self.clock()
+            self._purge(cur, now)
+            row = self._load(cur, token_hash)
+            entry = self._to_entry(row)
+            raw_location = row['location_json']
+            location = LocationView.model_validate_json(raw_location) if raw_location else None
+            gestures = _GESTURE_LIST.validate_json(row['gestures_json'])
+            return build_bilan(self.workflow.protocols, entry.session, location, gestures, now)
 
     def delete(self, token: str) -> None:
         token_hash = _hash_token(token)
