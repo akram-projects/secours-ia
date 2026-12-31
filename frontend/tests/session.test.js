@@ -127,3 +127,57 @@ test('une session supprimée détectée depuis le bilan masque aussi le guidage'
   assert.equal(session.state.view, null);
   assert.match(session.state.error, /expirée/);
 });
+
+test('le relais direct interrompt un tour, sans pause d’appel, même après conflit', async () => {
+  const {responses, turns, mount} = browser();
+  const late = Promise.withResolvers();
+  const active = {...intake, session_id: 'test', options: [...intake.options, 'on_site']};
+  const operator = {...paused, relay: 'operator', options: ['resume', 'on_site', 'close']};
+  const onSite = {...operator, revision: 3, relay: 'on_site', options: ['resume', 'close']};
+  responses.push(active, late.promise, 409, operator, onSite);
+  const session = mount();
+  await session.restore();
+  const reply = session.send('message', 'Exercice');
+  const interrupt = session.send('on_site');
+  assert.ok(session.state.relayPending && !session.state.callPending);
+  await interrupt;
+  late.resolve(question);
+  await reply;
+  assert.equal(session.state.view.relay, 'on_site');
+  assert.deepEqual(turns.map(t => t.action), ['message', 'on_site', 'on_site']);
+});
+
+test('un relais sans appel survit à la coupure et ne rétrograde pas une prise en charge', async () => {
+  const {responses, turns, mount} = browser();
+  const active = {...question, options: ['operator', 'on_site', 'pause']};
+  responses.push({...active, session_id: 'test'}, 503, active, {...paused, relay: 'operator'});
+  const session = mount();
+  await session.restore();
+  await session.send('operator');
+  assert.ok(session.state.error && session.state.relayPending && !session.state.callPending);
+  const restored = mount();
+  await restored.restore();
+  assert.equal(restored.state.view.relay, 'operator');
+  assert.ok(restored.states.every(s => !s.view?.record));
+  assert.deepEqual(turns.map(t => t.action), ['operator', 'operator']);
+});
+
+test('seule une déclaration explicite envoie le geste avec sa référence exacte', async () => {
+  const {responses, turns, mount} = browser();
+  const record = {kind: 'instruction', protocol_id: 'demo', version: 'v1', language: 'fr', node_id: 'step'};
+  responses.push({session_id: 'test', record, incident: 'choking', options: ['next'], revision: 3});
+  const session = mount();
+  await session.restore();
+  const card = session.state.view.record;
+  const writes = [];
+  globalThis.fetch = async (path, opts) => {
+    if (path.endsWith('/gestures')) writes.push(JSON.parse(opts.body));
+    return Response.json({...question, revision: 4});
+  };
+  await session.declareGesture(card);
+  await session.send('next');
+  await assert.rejects(session.declareGesture(card));
+  assert.deepEqual(writes, [{node_id: 'step', emergency: 'choking', performed: true,
+    protocol: {id: 'demo', version: 'v1', language: 'fr'}}]);
+  assert.equal(turns.length, 0);
+});

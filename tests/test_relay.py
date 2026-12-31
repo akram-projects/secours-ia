@@ -105,3 +105,36 @@ async def test_late_reply_does_not_restart_guidance():
     with pytest.raises(SessionError):
         await late
     assert service.get(token) == view and view.relay == 'call'
+
+
+@pytest.mark.parametrize('engine', ENGINES)
+@pytest.mark.parametrize('action,relay', [('operator', 'operator'), ('on_site', 'on_site'), ('close', 'closed')])
+async def test_handover_without_dialing(engine, action, relay):
+    flow = workflow(engine)
+    for steps in ([], ['message'], ['message', 'yes'], ['message'] + ['yes'] * 5):
+        session, view = await play(flow, *steps, action)
+        assert session.paused and view.relay == relay
+        assert view.record is None and view.pending is None
+        assert len(view.observations) == steps.count('yes')
+        if action != 'close':
+            resumed, _ = await flow.run(session, 'resume')
+            assert resumed.node == 'intake' and resumed.observations == session.observations
+
+
+@pytest.mark.parametrize('action', ['operator', 'on_site'])
+async def test_direct_handover_interrupts_a_slow_turn(action):
+    classifier = Slow()
+    service = SessionService(workflow('python', classifier))
+    token = service.create().session_id
+    late = asyncio.create_task(
+        service.turn(token, Turn(revision=0, action='message', text='Situation fictive'))
+    )
+    await classifier.started.wait()
+    try:
+        view = await service.turn(token, Turn(revision=0, action=action))
+        assert view.relay == action and view.paused
+    finally:
+        classifier.release.set()
+    with pytest.raises(SessionError, match='stale_revision'):
+        await late
+    assert service.get(token) == view

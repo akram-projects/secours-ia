@@ -1,8 +1,8 @@
-import {request, submitTurn} from './api.js';
+import {priority, request, submitTurn} from './api.js';
 
 const STORAGE_KEY = 'secoursia.session_id';
 const PAUSE_KEY = 'secoursia.pause';
-const initial = {view: null, health: null, busy: 'start', error: '', replies: []};
+const initial = {view: null, health: null, busy: 'start', error: '', replies: [], sessionKey: 0};
 
 function read(key) {
   try {
@@ -26,53 +26,57 @@ function store(key, value) {
 export function createSession(render) {
   let state = initial;
   let token = read(STORAGE_KEY);
-  let pauseRequested = !!token && read(PAUSE_KEY) === '1';
+  const saved = token && read(PAUSE_KEY);
+  // La première version du client enregistrait simplement « 1 » pour l’appel.
+  let intent = saved === '1' ? 'pause' : priority[saved] >= priority.pause ? saved : null;
   let pending = null;
   let sessionKey = 0;
   let restored = 0;
 
   function update(next) {
     state = next;
-    render({...state, callPending: pauseRequested, sessionKey, restored});
+    render({...state, callPending: intent === 'pause', relayPending: !!intent, sessionKey, restored});
   }
 
-  function markPause(value) {
-    pauseRequested = value;
-    store(PAUSE_KEY, value && token ? '1' : null);
+  function markIntent(action) {
+    intent = action;
+    store(PAUSE_KEY, token && action);
   }
 
   function forget() {
     sessionKey++;
     token = null;
     store(STORAGE_KEY, null);
-    markPause(false);
+    markIntent(null);
   }
 
   function fail(error) {
     if (error.status === 404) forget();
     update({...initial, busy: null, error: error.status === 404
       ? 'Session expirée. Réessayez pour démarrer une nouvelle simulation.'
-      : pauseRequested
+      : intent === 'pause'
         ? 'Guidage suspendu. Issue de l’appel inconnue. Réessayez pour synchroniser la session.'
-        : 'Connexion indisponible. Réessayez dans un instant.'});
+        : intent ? 'Guidage suspendu. Réessayez pour enregistrer le relais ou la clôture.'
+          : 'Connexion indisponible. Réessayez dans un instant.'});
   }
 
   async function reconcile(view, active) {
     // Une page suspendue peut avoir perdu le POST. Un relais déjà déclaré
     // ou une clôture priment toujours sur cette intention.
-    if (pauseRequested && view.options.includes('pause')) {
-      return (await submitTurn(token, view.revision, 'pause', '', active)).view;
+    if (intent && view.options.includes(intent)) {
+      return (await submitTurn(token, view.revision, intent, '', active)).view;
     }
     return view;
   }
 
   async function init(forceNew = false) {
-    if (pending && pending.action !== 'pause' && !(forceNew && !state.busy)) return;
+    const syncingRelay = pending && priority[pending.action] >= priority.pause;
+    if (pending && !syncingRelay && !(forceNew && !state.busy)) return;
     const operation = {action: 'start'};
     pending = operation;
     const active = () => pending === operation;
     if (forceNew) update(initial);
-    else if (!state.view || pauseRequested) update({...state, busy: 'start', error: ''});
+    else if (!state.view || intent) update({...state, busy: 'start', error: ''});
     try {
       const health = state.health || await request('/health');
       if (!active()) return;
@@ -95,12 +99,12 @@ export function createSession(render) {
         if (!active()) return;
         token = session_id;
         store(STORAGE_KEY, token);
-        markPause(pauseRequested);
+        markIntent(intent);
         view = created;
       }
       view = await reconcile(view, active);
       if (!active()) return;
-      markPause(false);
+      markIntent(null);
       restored++;
       if (view.revision === state.view?.revision && !state.busy) {
         update({...state});
@@ -118,8 +122,8 @@ export function createSession(render) {
     if (!state.view?.options.includes(action)) return;
     const running = pending?.action;
     if (running === 'start' && state.busy) return;
-    const canInterrupt = action === 'pause' || (action === 'change' && running !== 'change');
-    if (running && running !== 'start' && (!canInterrupt || running === 'pause')) return;
+    if (running && running !== 'start' && (priority[action] || 0) <= (priority[running] || 0)) return;
+    if (priority[action] >= priority.pause) markIntent(action);
 
     const turn = {action};
     pending = turn;
@@ -128,9 +132,9 @@ export function createSession(render) {
     try {
       let {view, synced} = await submitTurn(token, state.view.revision, action, text, active);
       if (!active()) return;
-      if (action === 'resume' && pauseRequested) view = await reconcile(view, active);
+      if (action === 'resume' && intent) view = await reconcile(view, active);
       if (!active()) return;
-      markPause(false);
+      markIntent(null);
       const clear = synced || view.paused || view.error || action === 'change' || action === 'resume';
       const replies = clear ? [] : [...state.replies, {action, text}].slice(-8);
       update({...state, view, synced, replies, busy: null});
@@ -143,7 +147,8 @@ export function createSession(render) {
 
   function pauseForCall() {
     if (state.view?.paused && pending?.action !== 'resume') return;
-    markPause(true);
+    if (intent) return;
+    markIntent('pause');
     if (state.view?.options.includes('pause')) send('pause');
     else if (!pending) init();
     else update(state);
@@ -152,18 +157,33 @@ export function createSession(render) {
   // Le lieu et le bilan sont indépendants du verrou et de la révision des tours.
   async function resource(path, method, body) {
     const owner = sessionKey;
+    function checkOwner() {
+      if (owner !== sessionKey) throw new DOMException('Session remplacée', 'InvalidStateError');
+    }
     if (!token || !state.view) throw new Error('Session indisponible');
+    let data;
     try {
-      const data = await request('/sessions/' + token + path, method, body);
-      if (owner !== sessionKey) throw new Error('Session remplacée');
-      return data;
+      data = await request('/sessions/' + token + path, method, body);
     } catch (error) {
-      if (error.status === 404 && owner === sessionKey && state.view) {
+      checkOwner();
+      if (error.status === 404 && state.view) {
         pending = null;
         fail(error);
       }
       throw error;
     }
+    checkOwner();
+    return data;
+  }
+
+  async function declareGesture(record) {
+    if (state.view?.record !== record || record?.kind !== 'instruction' || state.busy) {
+      throw new Error('Fiche indisponible');
+    }
+    return resource('/gestures', 'POST', {
+      node_id: record.node_id, emergency: state.view.incident, performed: true,
+      protocol: {id: record.protocol_id, version: record.version, language: record.language},
+    });
   }
 
   function connect() {
@@ -185,7 +205,7 @@ export function createSession(render) {
     connect, start: () => init(true), restore: () => init(), send, pauseForCall,
     getLocation: () => resource('/location'),
     saveLocation: body => resource('/location', 'PUT', body),
-    getBilan: () => resource('/bilan'),
+    getBilan: () => resource('/bilan'), declareGesture,
   };
 }
 

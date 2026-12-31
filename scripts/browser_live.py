@@ -115,6 +115,14 @@ def exercise(page):
     check_step('pressure')
     expect(button(CHANGE)).to_be_enabled()
     page.screenshot(path=str(REPORT / 'ui-guidance.png'), full_page=True)
+    button('Bilan pour les secours').click()
+    button('Déclarer ce geste dans le bilan').click()
+    button('Annuler la déclaration').click()
+    expect(page.locator('.bilan')).to_contain_text('Aucun geste déclaré')
+    button('Déclarer ce geste dans le bilan').click()
+    button('Je confirme avoir effectué ce geste').click()
+    expect(page.locator('.bilan')).to_contain_text(protocol['nodes']['pressure']['text'])
+    button('Bilan pour les secours').click()
     assert page.evaluate('window.dials.length') == 0
     button(CALL).dblclick()
     assert page.evaluate('window.dials') == [['tel:141', False]]
@@ -127,6 +135,21 @@ def exercise(page):
     button('Nouvelle session').click()
     expect(message).to_be_enabled()
 
+    # Un tiers a appelé. Le message est déjà validé, mais sa réponse attend encore.
+    before = page.evaluate('window.dials.length')
+    hold_response('message')
+    send(DESCRIPTION)
+    page.wait_for_function("typeof window.releaseReply === 'function'")
+    button('Un opérateur me guide').click()
+    expect(current).to_contain_text('Un opérateur vous guide')
+    page.evaluate('window.releaseReply()')
+    expect(page.locator('.instruction')).to_have_count(0)
+    button(RESUME).click()
+    message.fill('Brouillon fictif')
+    button('Les secours sont sur place').click()
+    expect(current).to_contain_text('ont pris le relais')
+    assert page.evaluate('window.dials.length') == before
+    button(RESUME).click()
     send(DESCRIPTION)
     check_step('scene')
     button('Non').click()
@@ -249,7 +272,22 @@ def exercise_resources(page):
     landmark.fill('Repère fictif')
     button('Actualiser le bilan').click()
     expect(report).to_contain_text('Lieu inconnu')
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = async (path, opts = {}) => {
+            const response = await original(path, opts);
+            if (opts.method === 'PUT' && path.endsWith('/location')) {
+                window.fetch = original;
+                await new Promise(done => { window.loseResponse = done; });
+                throw new TypeError('Réponse perdue');
+            }
+            return response;
+        };
+    }""")
     save.click()
+    page.wait_for_function("typeof window.loseResponse === 'function'")
+    expect(button('Copier le bilan')).to_have_count(0)
+    page.evaluate('window.loseResponse()')
     expect(page.locator('.place')).to_contain_text('Adresse fictive')
     copy_report('Repère fictif')
     expect(report).to_contain_text('Révision 0')
@@ -339,6 +377,7 @@ def main():
         'PYTHONPATH': str(ROOT / 'backend'),
         'APP_MODE': 'demo',
         'CLASSIFIER': 'fixture',
+        'ALLOW_SYNTHETIC_CLOUD': '0',
         'GRAPH_ENGINE': 'python',
         'PROTOCOL_REPOSITORY': 'json',
         'SESSION_DB_PATH': str(REPORT / 'browser-sessions.db'),
@@ -380,7 +419,10 @@ def main():
                     or shutil.which('chromium-browser')
                     or shutil.which('google-chrome')
                 )
-                browser = p.chromium.launch(executable_path=executable, headless=True)
+                browser = p.chromium.launch(
+                    executable_path=None if Path(p.chromium.executable_path).exists() else executable,
+                    headless=True,
+                )
                 page = browser.new_page(
                     viewport={'width': 390, 'height': 844},
                     device_scale_factor=1,

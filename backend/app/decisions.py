@@ -62,7 +62,8 @@ class Decision:
 def options(protocols: Protocols, session: Session) -> tuple[Action, ...]:
     if session.paused:
         return RELAY_OPTIONS[session.relay] if session.relay else ('resume',)
-    interrupts: tuple[Action, ...] = ('change', 'pause')
+    # A third party may have called. A handover does not imply a call in this tab.
+    interrupts: tuple[Action, ...] = ('change', 'pause', 'operator', 'on_site', 'close')
     if session.node == 'intake':
         return ('message', *interrupts)
     if session.pending:
@@ -129,7 +130,9 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
                         node=protocol.entry,
                         emergency=emergency,
                         incident=emergency,
-                        incident_protocol=ProtocolRef(id=protocol.id, version=protocol.version),
+                        incident_protocol=ProtocolRef(
+                            id=protocol.id, version=protocol.version, language=protocol.language
+                        ),
                     )
                 )
         if label in ('bleeding', 'cardiac_arrest', 'choking'):

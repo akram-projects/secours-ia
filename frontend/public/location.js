@@ -61,32 +61,48 @@ export function locationInput({address, landmark, gps}) {
   return input;
 }
 
-export function LocationForm({open, closed, restored, getLocation, saveLocation, onSaved}) {
+export async function confirmLocation(input, saveLocation, getLocation) {
+  try {
+    return {location: await saveLocation(input), confirmed: true};
+  } catch (error) {
+    // Le serveur a pu valider l'écriture avant la coupure. Relire sans rejouer le PUT.
+    if (error.name === 'InvalidStateError' || [404, 409, 422].includes(error.status)) throw error;
+    const location = await getLocation();
+    const confirmed = location.confirmed && ['address', 'landmark', 'latitude', 'longitude', 'accuracy_m']
+      .every(key => (location[key] ?? null) === (input[key] ?? null));
+    return {location, confirmed};
+  }
+}
+
+export function LocationForm({open, closed, restored, getLocation, saveLocation, onRead, saving, onWriting}) {
   const h = React.createElement;
   const [saved, setSaved] = React.useState(null);
   const [draft, setDraft] = React.useState(null);
   const [retry, setRetry] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
   const [locating, setLocating] = React.useState(false);
   const [error, setError] = React.useState('');
   const [readError, setReadError] = React.useState(false);
   const cancel = React.useRef(null);
+  const writing = React.useRef(false);
 
   React.useEffect(() => {
-    if (!open || saving) return;
+    if (!open || writing.current) return;
     let current = true;
     setReadError(false);
     setLoading(true);
     getLocation().then(location => {
-      if (current) setSaved(location);
+      if (current) {
+        setSaved(location);
+        onRead(location.updated_at);
+      }
     }).catch(() => {
       if (current) setReadError(true);
     }).finally(() => {
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [open, restored, retry, getLocation, saving]);
+  }, [open, restored, retry, getLocation, onRead]);
 
   React.useEffect(() => {
     if (!open || closed) {
@@ -121,20 +137,24 @@ export function LocationForm({open, closed, restored, getLocation, saveLocation,
   }
 
   async function confirm() {
-    if (!input || loading || saving || closed) return;
+    if (!input || loading || writing.current || closed) return;
     cancel.current?.();
     setLocating(false);
-    setSaving(true);
+    writing.current = true;
+    onWriting(true);
     setError('');
     try {
-      const accepted = await saveLocation(input);
-      setSaved(accepted);
-      setDraft(null);
-      onSaved();
+      const {location, confirmed} = await confirmLocation(input, saveLocation, getLocation);
+      setSaved(location);
+      onRead(location.updated_at);
+      setReadError(false);
+      if (confirmed) setDraft(null);
+      else setError('Ce brouillon ne correspond pas au lieu enregistré. Vérifiez-le avant de réessayer.');
     } catch {
       setError('Enregistrement non confirmé. Vérifiez votre brouillon et réessayez.');
     } finally {
-      setSaving(false);
+      writing.current = false;
+      onWriting(false);
     }
   }
 

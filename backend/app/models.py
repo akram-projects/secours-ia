@@ -25,6 +25,7 @@ Answer = Literal['yes', 'no']
 # 'call' records the witness's intent only. Dialing and connection are unverified.
 Relay = Literal['call', 'operator', 'on_site', 'closed']
 Incident = Literal['bleeding', 'cardiac_arrest', 'choking']
+Language = Literal['fr', 'ar', 'ary']
 TurnFailure = Literal['classifier_unavailable', 'protocol_unavailable', 'protocol_mismatch']
 LocationSource = Literal['gps', 'manual', 'gps_and_manual']
 CareStatusCode = Literal[
@@ -41,6 +42,8 @@ class ProtocolRef(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     id: str
     version: str
+    # All references written before language selection were French.
+    language: Language = 'fr'
 
 
 class Observation(TypedDict):
@@ -155,6 +158,7 @@ class LocationView(BaseModel):
 class GestureInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
     emergency: Incident | None = None
+    protocol: ProtocolRef | None = None
     node_id: str = Field(min_length=1, max_length=64)
     performed: ExplicitTrue
 
@@ -165,6 +169,8 @@ class DeclaredGesture(BaseModel):
     node_id: str
     text: str
     declared_at: float
+    # Historical items may have only their original text.
+    protocol: ProtocolRef | None = None
 
 
 class BilanIncident(BaseModel):

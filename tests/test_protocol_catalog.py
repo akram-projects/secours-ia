@@ -160,3 +160,31 @@ async def test_new_protocols_route_and_retrieve_each_step(emergency, label, chec
 
     assert session.node == expected_node
     assert view.record == payload(protocol, expected_node)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('engine', ['python', 'langgraph'])
+@pytest.mark.parametrize('description,steps,answer', [
+    ('Un adulte ne respire plus', 2, 'Oui, il ne répond pas.'),
+    ('Un adulte ne respire plus', 3, 'Oui, elle ne respire pas'),
+    ('Un adulte s’étouffe', 2, 'Oui, il s’étouffe !'),
+])
+async def test_restatement_requires_confirmation_only_at_the_right_question(engine, description, steps, answer):
+    primary, *others = load_protocols()
+    flow = Workflow(primary, FixtureClassifier(), JsonRepository(primary), engine,
+                    tuple((p, JsonRepository(p)) for p in others))
+    scene, _ = await flow.run(Session(), 'message', description)
+    _, unexpected = await flow.run(scene, 'message', answer)
+    assert unexpected.node == 'refer' and unexpected.pending is None
+    state = scene
+    for _ in range(steps):
+        state, _ = await flow.run(state, 'yes')
+    pending, question = await flow.run(state, 'message', answer)
+    assert question.node == state.node and question.pending == 'yes'
+    assert question.observations == state.observations
+    _, confirmed = await flow.run(pending, 'confirm')
+    assert len(confirmed.observations) == steps + 1
+    for extra in [' mais son état a changé', ' et il saigne', ' non', ' ?']:
+        _, interrupted = await flow.run(state, 'message', answer + extra)
+        assert interrupted.node == 'refer' and interrupted.pending is None
+        assert interrupted.observations == state.observations

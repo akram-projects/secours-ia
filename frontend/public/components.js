@@ -27,7 +27,7 @@ const labels = {
 // Maroc · Allo SAMU · https://sehati.gov.ma/numeros_utiles
 const SAMU = '141';
 
-export function Header({view, busy, start, send, pauseForCall}) {
+export function Header({view, busy, start, send, pauseForCall, relayPending}) {
   const lastClick = React.useRef(-Infinity);
   function dial(event) {
     const now = performance.now();
@@ -51,7 +51,7 @@ export function Header({view, busy, start, send, pauseForCall}) {
       h('small', {className: 'demo'}, 'Démo')),
     view && h('button', {className: 'reset', disabled: !!busy, onClick: start, 'aria-label': 'Nouvelle session',
       title: 'Nouvelle session'}, icon('reset'), h('span', null, 'Nouvelle session')),
-    change && h('button', {className: 'change', disabled: ['change', 'pause'].includes(busy),
+    change && h('button', {className: 'change', disabled: busy === 'change' || relayPending,
       onClick: () => send('change')}, icon('change'), 'La situation a changé'),
     h('button', {className: 'call', onClick: dial,
       'aria-label': 'SAMU ' + SAMU + ' (Maroc) · Ouvrir le composeur',
@@ -83,7 +83,9 @@ export function Current({view, synced, replies}) {
     welcome && h('img', {className: 'kit', src: '/kit.svg', alt: '', width: 238, height: 144}),
     last?.text && !pending && h('p', {className: 'reply'}, h('span', {className: 'sr-only'}, 'Vous · '), last.text),
     synced && h('p', {className: 'notice'}, 'Session synchronisée. Vérifiez l’étape affichée avant de répondre.'),
-    record?.contact && h('p', {className: 'contact'}, icon('phone'), record.contact),
+    record?.contact && h('div', null,
+      h('p', {className: 'contact'}, icon('phone'), record.contact),
+      h('small', {className: 'notice'}, 'Pour cet exercice, utilisez les choix de relais ci-dessous. Le bouton SAMU ouvre un numéro réel.')),
     welcome && h('h1', null, 'Que se passe-t-il ?'),
     notice && !pending && h(welcome || record ? 'p' : 'h1', {className: error ? 'error' : 'notice'}, notice),
     record && h('h1', {className: 'instruction'}, record.text));
@@ -91,10 +93,50 @@ export function Current({view, synced, replies}) {
 
 const example = 'Un adulte saigne abondamment du bras';
 
+const handover = ['operator', 'on_site', 'close'];
+
+// Reste utilisable quand une réponse est en cours ou qu'un brouillon est saisi.
+export function Handover({view, send, relayPending}) {
+  const [closing, setClosing] = React.useState(false);
+  const choices = handover.filter(action => view.options.includes(action));
+  if (!choices.length || relayPending) return null;
+  return h('section', {className: 'handover', 'aria-label': 'Relais professionnel'},
+    h('p', null, 'Relais professionnel ou fin de l’assistance'),
+    h('div', {className: 'tools'},
+      choices.map(action => h('button', {key: action, onClick: () => {
+        if (action === 'close' && !closing) setClosing(true);
+        else send(action);
+      }}, action === 'close' && closing ? 'Confirmer la clôture' : labels[action])),
+      closing && h('button', {onClick: () => setClosing(false)}, 'Annuler la clôture')));
+}
+
+export function Gesture({declareGesture, view, writing, onWriting}) {
+  const [status, setStatus] = React.useState('');
+  async function confirm() {
+    onWriting(true);
+    try {
+      await declareGesture(view.record);
+      setStatus('saved');
+    } catch {
+      // Ne jamais rejouer une déclaration en cas de réponse perdue.
+      setStatus('uncertain');
+    } finally {
+      onWriting(false);
+    }
+  }
+  return h('div', {className: 'gesture'},
+    status === 'saved' ? h('p', {role: 'status'}, 'Geste déclaré dans le bilan.') :
+    status === 'uncertain' ? h('p', {role: 'alert'}, 'Enregistrement non confirmé. Vérifiez le bilan.') :
+    h('div', {className: 'tools'}, status === 'confirm' ? h(React.Fragment, null,
+      h('button', {disabled: writing, onClick: confirm}, 'Je confirme avoir effectué ce geste'),
+      h('button', {disabled: writing, onClick: () => setStatus('')}, 'Annuler la déclaration')) :
+      h('button', {disabled: writing, onClick: () => setStatus('confirm')}, 'Déclarer ce geste dans le bilan')));
+}
+
 export function Responses({view, health, send}) {
   const [text, setText] = React.useState('');
   const field = React.useRef(null);
-  const actions = view.options.filter(action => labels[action]);
+  const actions = view.options.filter(action => labels[action] && (view.paused || !handover.includes(action)));
   const reportOnly = view.pending || view.record?.kind === 'instruction';
   const intake = view.node === 'intake';
   const message = text.trim();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {locate, locationDraft, locationInput} from '../public/location.js';
+import {locate, locationDraft, locationInput, confirmLocation} from '../public/location.js';
 import {bilanSections, bilanText, locationLines} from '../public/bilan.js';
 
 test('GPS volontaire, coordonnées nulles valides et réponse tardive ignorée', () => {
@@ -83,4 +83,21 @@ test('le texte du bilan conserve les questions historiques, répétitions et ré
   const withAction = bilanText(bilanSections(data));
   assert.match(withAction, /1970.*Hémorragie.*Geste déclaré/);
   assert.doesNotMatch(withAction, /Aucun geste déclaré/);
+});
+
+test('un PUT interrompu est vérifié, jamais rejoué, sans confondre zéro et une absence', async () => {
+  const input = {latitude: 0, longitude: 0, confirmed: true};
+  let writes = 0;
+  async function interrupted() {
+    writes++;
+    throw new DOMException('Délai dépassé', 'AbortError');
+  }
+  const saved = {...input, updated_at: 5, address: null, landmark: null, accuracy_m: null};
+  const verified = await confirmLocation(input, interrupted, async () => saved);
+  assert.deepEqual(verified, {location: saved, confirmed: true});
+  assert.equal(writes, 1);
+  for (const other of [{confirmed: false}, {...saved, landmark: 'Ancien'}, {...saved, longitude: null}]) {
+    const result = await confirmLocation(input, interrupted, async () => other);
+    assert.deepEqual(result, {location: other, confirmed: false});
+  }
 });

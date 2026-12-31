@@ -261,6 +261,8 @@ def test_sqlite_releases_stale_locks_and_guards_protocol_version(tmp_path):
     with TestClient(create_app(settings)) as c1:
         token = c1.post('/api/sessions').json()['session_id']
         stale_token = c1.post('/api/sessions').json()['session_id']
+        # Only an active card depends on the stored version.
+        assert c1.post(f'/api/sessions/{stale_token}/turn', json=MESSAGE.model_dump()).status_code == 200
 
     with sqlite3.connect(db_path) as conn:
         conn.execute(

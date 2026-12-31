@@ -9,6 +9,7 @@ from .classifier import (
     Stage,
     conflicts_with_answer,
     conflicts_with_emergency,
+    normalize_answer,
     safety_override,
     signals,
 )
@@ -102,6 +103,7 @@ class Workflow:
             if session.pending or node.kind != 'question':
                 return {'label': 'changed'}
             stage, question = 'answer', node.text
+            text = normalize_answer(text, session.protocol, session.node)
 
         override = safety_override(text, stage)
         if stage == 'intake':

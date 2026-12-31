@@ -14,7 +14,7 @@ from typing import Literal, cast
 from pydantic import TypeAdapter
 
 from .bilan import build_bilan, normalize_location, unknown_location
-from .decisions import MAX_OBSERVATIONS, Session
+from .decisions import MAX_OBSERVATIONS, Session, options
 from .models import (
     Action,
     Answer,
@@ -176,14 +176,14 @@ class SessionService:
         row = cur.execute('SELECT * FROM sessions WHERE token_hash = ?', (token_hash,)).fetchone()
         if row is None:
             raise SessionError('session_not_found')
-        # Paused and closed sessions have no active card. Their stored protocol
-        # is a placeholder, and resuming always starts a new assessment.
-        if row['paused'] and row['node'] == 'intake':
+        # Intake has no active card, including after change/resume. Older rows
+        # may carry a placeholder unrelated to the incident kept in the report.
+        if row['node'] == 'intake':
             return row
         protocol = self._stored_protocol(row)
         if protocol is None or row['protocol_version'] != protocol.version:
             raise SessionError('session_not_found')
-        if row['node'] != 'intake' and row['node'] not in protocol.nodes:
+        if row['node'] not in protocol.nodes:
             raise SessionError('session_not_found')
         return row
 
@@ -210,6 +210,8 @@ class SessionService:
             incident_protocol=view.incident_protocol,
             observations=view.observations,
         )
+        # Permissions are derived from the workflow, including for pre-upgrade rows.
+        view = view.model_copy(update={'options': options(self.workflow.protocols, session)})
         return Entry(
             session=session,
             view=view,
@@ -221,7 +223,6 @@ class SessionService:
         token = secrets.token_urlsafe(32)
         token_hash = _hash_token(token)
         session, view = self.workflow.initial()
-        protocol = self.workflow.protocols[session.protocol]
         view_json = view.model_dump_json()
 
         with self._tx() as cur:
@@ -241,8 +242,8 @@ class SessionService:
                 """,
                 (
                     token_hash,
-                    protocol.id,
-                    protocol.version,
+                    '',
+                    '',
                     session.node,
                     int(session.paused),
                     session.pending,
@@ -300,15 +301,26 @@ class SessionService:
             entry = self._to_entry(row)
             if entry.session.relay == 'closed':
                 raise SessionError('invalid_action')
-            emergency = gesture.emergency or entry.session.incident
-            if emergency is None or emergency not in self.workflow.protocols:
+            emergency = entry.session.incident
+            reference = entry.session.incident_protocol
+            if (emergency is None or reference is None
+                    or gesture.emergency not in (None, emergency)
+                    or gesture.protocol not in (None, reference)):
                 raise SessionError('invalid_action')
-            node = self.workflow.protocols[emergency].nodes.get(gesture.node_id)
+            # A paused session can outlive its original catalogue. Never use the
+            # wording of a newer card just because its node ID still exists.
+            protocol = self.workflow.protocols.get(emergency)
+            if protocol is None or (protocol.id, protocol.version, protocol.language) != (
+                reference.id, reference.version, reference.language
+            ):
+                raise SessionError('invalid_action')
+            node = protocol.nodes.get(gesture.node_id)
             if node is None or node.kind != 'instruction':
                 raise SessionError('invalid_action')
             existing = _GESTURE_LIST.validate_json(row['gestures_json'])
             declared = DeclaredGesture(
                 emergency=emergency,
+                protocol=reference,
                 node_id=gesture.node_id,
                 text=node.text,
                 declared_at=now,
@@ -373,7 +385,7 @@ class SessionService:
             )
 
     def _commit(self, reserved: _Reservation, session: Session, view: SessionView) -> SessionView:
-        protocol = self.workflow.protocols[session.protocol]
+        protocol = self.workflow.protocols[session.protocol] if session.node != 'intake' else None
         view_json = view.model_dump_json()
         with self._tx() as cur:
             now = self.clock()
@@ -396,8 +408,8 @@ class SessionService:
                 WHERE token_hash = ? AND running_id = ?
                 """,
                 (
-                    protocol.id,
-                    protocol.version,
+                    protocol.id if protocol else '',
+                    protocol.version if protocol else '',
                     session.node,
                     int(session.paused),
                     session.pending,

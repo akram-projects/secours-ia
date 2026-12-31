@@ -462,3 +462,66 @@ def test_sqlite_migrates_legacy_sessions_table_and_openapi_contracts(tmp_path):
     assert paths['/api/sessions/{token}/bilan']['get']['responses']['200']['content'][
         'application/json'
     ]['schema']['$ref'].endswith('/Bilan')
+
+
+@pytest.mark.parametrize('actions', [('change',), ('pause', 'resume')])
+def test_reassessment_ignores_unrelated_protocol_upgrade(tmp_path, monkeypatch, actions):
+    db = tmp_path / 'sessions.db'
+    settings = Settings(session_db_path=str(db))
+    bleeding, choking = load_protocol(), _choking_protocol()
+    monkeypatch.setattr(main, 'load_protocols', lambda: (bleeding, choking))
+    with TestClient(create_app(settings)) as client:
+        path = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        _turn(client, path, 0, 'message', 'Un adulte s’étouffe')
+        view = _turn(client, path, 1, 'yes')
+        for action in actions:
+            view = _turn(client, path, view['revision'], action)
+        original = client.get(path + '/bilan').json()
+
+    with sqlite3.connect(db) as conn:
+        # Simulate an old database with a placeholder and the old action list.
+        old = dict(view, options=['message', 'change', 'pause'])
+        conn.execute('UPDATE sessions SET protocol_id=?, protocol_version=?, view_json=?',
+                     (bleeding.id, bleeding.version, json.dumps(old)))
+
+    updated = bleeding.model_copy(update={'version': 'test-upgrade'})
+    monkeypatch.setattr(main, 'load_protocols', lambda: (updated, choking))
+    with TestClient(create_app(settings)) as client:
+        assert client.get(path).json() == view
+        restored = client.get(path + '/bilan').json()
+        assert restored['incident'] == original['incident']
+        assert restored['confirmed_observations'] == original['confirmed_observations']
+        assert _turn(client, path, view['revision'], 'on_site')['relay'] == 'on_site'
+
+
+def test_gesture_is_bound_to_the_incident_card_after_upgrade(tmp_path, monkeypatch):
+    settings = Settings(session_db_path=str(tmp_path / 'sessions.db'))
+    bleeding, choking = load_protocol(), _choking_protocol()
+    monkeypatch.setattr(main, 'load_protocols', lambda: (bleeding, choking))
+    gesture = {'node_id': 'slaps', 'performed': True}
+    with TestClient(create_app(settings)) as client:
+        path = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        _turn(client, path, 0, 'message', 'Un adulte s’étouffe')
+        _turn(client, path, 1, 'yes')
+        view = _turn(client, path, 2, 'operator')
+        ref = view['incident_protocol']
+        for invalid in [
+            dict(gesture, emergency='bleeding', node_id='pressure'),
+            dict(gesture, protocol=dict(ref, version='stale')),
+            dict(gesture, protocol=dict(ref, language='ar')),
+        ]:
+            assert client.post(path + '/gestures', json=invalid).status_code == 409
+        result = client.post(path + '/gestures', json=dict(gesture, protocol=ref))
+        assert result.status_code == 201
+        assert result.json()['protocol'] == ref
+        original = client.get(path + '/bilan').json()['declared_actions']
+        assert len(original['items']) == 1
+
+    new = choking.model_dump()
+    new['version'] = '0.2'
+    new['nodes']['slaps']['text'] = 'Autre texte fictif'
+    changed = Protocol.model_validate(new)
+    monkeypatch.setattr(main, 'load_protocols', lambda: (bleeding, changed))
+    with TestClient(create_app(settings)) as client:
+        assert client.post(path + '/gestures', json=gesture).status_code == 409
+        assert client.get(path + '/bilan').json()['declared_actions'] == original

@@ -153,6 +153,10 @@ textarea::placeholder { color: #62747d; opacity: 1; }
   font-size: .9rem;
 }
 .recent { margin-top: 1.25rem; border-top: 1px solid var(--line); }
+.handover { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; font-size: .9rem; }
+.handover p { color: var(--muted); }
+.handover .tools { margin-bottom: 0; }
+.handover button { flex: 1 1 auto; }
 .resources {
   margin-top: 1rem;
   border: 1px solid var(--line);
