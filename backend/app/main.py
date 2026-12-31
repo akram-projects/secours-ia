@@ -1,7 +1,7 @@
 """Wire the simulator's adapters, workflow, sessions and HTTP interface."""
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
@@ -15,7 +15,7 @@ from .api import install_api, is_api_path
 from .classifier import Classifier, FixtureClassifier, RemoteClassifier
 from .config import ROOT, Settings
 from .http_client import HttpAdapter
-from .models import ApiError
+from .models import ApiError, Language
 from .protocol import JsonRepository, Protocol, QdrantRepository, Repository, load_protocols
 from .sessions import SessionService
 from .workflow import Workflow
@@ -36,6 +36,7 @@ def create_app(
     settings: Settings | None = None,
     classifier: Classifier | None = None,
     repository: Repository | None = None,
+    language_classifiers: Mapping[Language, Classifier] | None = None,
 ) -> FastAPI:
     settings = settings or Settings.env()
     settings.validate()
@@ -44,6 +45,7 @@ def create_app(
         classifier = (
             FixtureClassifier() if settings.classifier == 'fixture' else RemoteClassifier(settings)
         )
+
     def build(p: Protocol) -> Repository:
         if settings.repository == 'json':
             return JsonRepository(p)
@@ -51,7 +53,7 @@ def create_app(
 
     repository = repository or build(protocol)
     extra = tuple((p, build(p)) for p in others)
-    workflow = Workflow(protocol, classifier, repository, settings.graph, extra)
+    workflow = Workflow(protocol, classifier, repository, settings.graph, extra, language_classifiers)
     sessions = SessionService(workflow, db_path=settings.session_db_path)
 
     @asynccontextmanager
@@ -59,14 +61,16 @@ def create_app(
         sessions.release_stale_reservations()
         try:
             async with AsyncExitStack() as stack:
-                for adapter in (classifier, *workflow.repositories.values()):
-                    if isinstance(adapter, HttpAdapter):
+                opened = set()
+                for adapter in (*workflow.classifiers.values(), *workflow.repositories.values()):
+                    if isinstance(adapter, HttpAdapter) and id(adapter) not in opened:
                         await stack.enter_async_context(adapter.lifespan())
+                        opened.add(id(adapter))
                 yield
         finally:
             sessions.close()
 
-    app = FastAPI(title='Secours IA – Sprint 1 (simulation)', version='0.2.0', lifespan=lifespan)
+    app = FastAPI(title='SecoursIA (simulation)', version='0.2.0', lifespan=lifespan)
 
     @app.middleware('http')
     async def headers(request: Request, call_next: RequestResponseEndpoint) -> Response:

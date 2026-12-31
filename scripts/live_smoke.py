@@ -1,20 +1,79 @@
-"""Run AFTER Docker/model provisioning. Uses fictitious text only; never calls emergency services."""
-import argparse, httpx
-p=argparse.ArgumentParser();p.add_argument('--url',default='http://127.0.0.1:8000');p.add_argument('--classifier',default='groq');p.add_argument('--graph',default='langgraph');p.add_argument('--repository',default='qdrant');a=p.parse_args()
-with httpx.Client(base_url=a.url,timeout=30,trust_env=False) as c:
-    def json(method,path,**kwargs):
-        r=c.request(method,path,**kwargs);r.raise_for_status();return r.json()
-    health=json('GET','/api/health');assert (health['classifier'],health['graph'],health['repository'])==(a.classifier,a.graph,a.repository),health
-    s=json('POST','/api/sessions');token=s['session_id']
+"""Manual deployment check. Only synthetic inputs, with no telephone interaction."""
+
+import argparse
+
+import httpx
+
+
+def request(client, method, path, **kwargs):
+    # HTTPStatusError includes the URL, which can contain the session token.
     try:
-        def turn(action,text=''):
-            global s
-            s=json('POST',f'/api/sessions/{token}/turn',json={'action':action,'text':text,'revision':s['revision']});assert not s['error'],s;return s
-        assert turn('message','Un adulte saigne abondamment du bras')['node']=='scene',s
-        for node in ['adult','breathing','wound','object','pressure']:
-            assert turn('yes')['node']==node,s
-        assert s['record']['approval']=='draft_simulation_only'
-        assert turn('pause')['record'] is None
-        assert turn('resume')['node']=='intake'
-        print('PASS: live integration path',health)
-    finally: c.delete(f'/api/sessions/{token}').raise_for_status()
+        response = client.request(method, path, **kwargs)
+        if not response.is_success:
+            raise RuntimeError(f'Échec de {method} (HTTP {response.status_code}).')
+        if method == 'DELETE':
+            return
+        data = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise RuntimeError(f'Échec de {method} ou réponse illisible.') from None
+    if not isinstance(data, dict):
+        raise RuntimeError('Réponse inattendue.')
+    return data
+
+
+def exercise(client, classifier, graph, repository):
+    health = request(client, 'GET', '/api/health')
+    if (health['classifier'], health['graph'], health['repository']) != (classifier, graph, repository):
+        raise RuntimeError('Configuration du serveur inattendue.')
+
+    view = request(client, 'POST', '/api/sessions')
+    path = '/api/sessions/' + view['session_id']
+
+    def turn(action, expected, text=''):
+        nonlocal view
+        body = {'action': action, 'text': text, 'revision': view['revision']}
+        view = request(client, 'POST', path + '/turn', json=body)
+        if view['error'] or view['node'] != expected:
+            raise RuntimeError(f'Étape attendue après {action} · {expected}')
+
+    try:
+        turn('message', 'scene', 'Un adulte saigne abondamment du bras')
+        for node in ['adult', 'breathing', 'wound', 'object', 'pressure']:
+            turn('yes', node)
+        if view['record']['approval'] != 'draft_simulation_only':
+            raise RuntimeError('Statut de simulation attendu.')
+        turn('pause', 'intake')
+        if view['record'] is not None or view['relay'] != 'call':
+            raise RuntimeError('Pause non confirmée.')
+        turn('resume', 'intake')
+        turn('operator', 'intake')
+        if view['relay'] != 'operator':
+            raise RuntimeError('Relais direct non confirmé.')
+        place = {'landmark': 'Repère fictif', 'confirmed': True}
+        request(client, 'PUT', path + '/location', json=place)
+        turn('close', 'intake')
+        report = request(client, 'GET', path + '/bilan')
+        if (
+            report['session_status'] != 'closed'
+            or report['location']['landmark'] != place['landmark']
+            or report['declared_actions']['items']
+        ):
+            raise RuntimeError('Bilan de clôture incohérent.')
+    finally:
+        request(client, 'DELETE', path)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--url', default='http://127.0.0.1:8000')
+    parser.add_argument('--classifier', default='groq')
+    parser.add_argument('--graph', default='langgraph')
+    parser.add_argument('--repository', default='qdrant')
+    args = parser.parse_args()
+    with httpx.Client(base_url=args.url, timeout=30, trust_env=False) as client:
+        exercise(client, args.classifier, args.graph, args.repository)
+    print('Parcours, relais et bilan de simulation vérifiés.')
+
+
+if __name__ == '__main__':
+    main()

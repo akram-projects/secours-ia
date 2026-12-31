@@ -1,120 +1,217 @@
-import {request, submitTurn} from './api.js';
+import {priority, request, submitTurn} from './api.js';
 
-const {useState, useEffect, useRef} = React;
 const STORAGE_KEY = 'secoursia.session_id';
-const initial = {view: null, health: null, busy: 'start', error: '', replies: []};
+const PAUSE_KEY = 'secoursia.pause';
+const initial = {view: null, health: null, busy: 'start', error: '', replies: [], sessionKey: 0};
 
-function readToken() {
+function read(key) {
   try {
-    return window.sessionStorage.getItem(STORAGE_KEY);
+    return window.sessionStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function writeToken(value) {
+function store(key, value) {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, value);
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
   } catch {
-    // Ignore storage restrictions (private mode / blocked storage).
+    // La session reste utilisable en mémoire si le navigateur refuse le stockage.
   }
 }
 
-function clearToken() {
-  try {
-    window.sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore storage restrictions.
-  }
-}
+// Les événements du navigateur et les réponses réseau partagent le même état,
+// y compris entre deux rendus React. Le jeton reste privé.
+export function createSession(render) {
+  let state = initial;
+  let token = read(STORAGE_KEY);
+  const saved = token && read(PAUSE_KEY);
+  // La première version du client enregistrait simplement « 1 » pour l’appel.
+  let intent = saved === '1' ? 'pause' : priority[saved] >= priority.pause ? saved : null;
+  let pending = null;
+  let sessionKey = 0;
+  let restored = 0;
 
-export function useSession() {
-  const [state, setState] = useState(initial);
-  const token = useRef(null);
-  const pending = useRef(null);
+  function update(next) {
+    state = next;
+    render({...state, callPending: intent === 'pause', relayPending: !!intent, sessionKey, restored});
+  }
+
+  function markIntent(action) {
+    intent = action;
+    store(PAUSE_KEY, token && action);
+  }
+
+  function forget() {
+    sessionKey++;
+    token = null;
+    store(STORAGE_KEY, null);
+    markIntent(null);
+  }
+
+  function fail(error) {
+    if (error.status === 404) forget();
+    update({...initial, busy: null, error: error.status === 404
+      ? 'Session expirée. Réessayez pour démarrer une nouvelle simulation.'
+      : intent === 'pause'
+        ? 'Guidage suspendu. Issue de l’appel inconnue. Réessayez pour synchroniser la session.'
+        : intent ? 'Guidage suspendu. Réessayez pour enregistrer le relais ou la clôture.'
+          : 'Connexion indisponible. Réessayez dans un instant.'});
+  }
+
+  async function reconcile(view, active) {
+    // Une page suspendue peut avoir perdu le POST. Un relais déjà déclaré
+    // ou une clôture priment toujours sur cette intention.
+    if (intent && view.options.includes(intent)) {
+      return (await submitTurn(token, view.revision, intent, '', active)).view;
+    }
+    return view;
+  }
 
   async function init(forceNew = false) {
-    if (pending.current) return;
-    pending.current = {action: 'start'};
-    setState(initial);
+    const syncingRelay = pending && priority[pending.action] >= priority.pause;
+    if (pending && !syncingRelay && !(forceNew && !state.busy)) return;
+    const operation = {action: 'start'};
+    pending = operation;
+    const active = () => pending === operation;
+    if (forceNew) update(initial);
+    else if (!state.view || intent) update({...state, busy: 'start', error: ''});
     try {
-      const health = await request('/health');
-      const existing = token.current || readToken();
-      if (forceNew) {
-        token.current = null;
-        clearToken();
-        if (existing) {
-          try {
-            await request('/sessions/' + existing, 'DELETE');
-          } catch (error) {
-            if (error.status !== 404) throw error;
-          }
-        }
-      } else if (existing) {
+      const health = state.health || await request('/health');
+      if (!active()) return;
+      let view;
+      if (token) {
         try {
-          const view = await request('/sessions/' + existing);
-          token.current = existing;
-          writeToken(existing);
-          setState({...initial, view, health, busy: null});
-          return;
+          view = await request('/sessions/' + token, forceNew ? 'DELETE' : 'GET');
+          if (!active()) return;
+          if (forceNew) forget();
         } catch (error) {
+          if (!active()) return;
           if (error.status !== 404) throw error;
-          token.current = null;
-          clearToken();
+          forget();
+          update(initial);
         }
       }
-      const {session_id, ...view} = await request('/sessions', 'POST');
-      token.current = session_id;
-      writeToken(session_id);
-      setState({...initial, view, health, busy: null});
-    } catch {
-      setState({...initial, busy: null, error: 'Connexion indisponible. Réessayez dans un instant.'});
+      if (!active()) return;
+      if (!view) {
+        const {session_id, ...created} = await request('/sessions', 'POST');
+        if (!active()) return;
+        token = session_id;
+        store(STORAGE_KEY, token);
+        markIntent(intent);
+        view = created;
+      }
+      view = await reconcile(view, active);
+      if (!active()) return;
+      markIntent(null);
+      restored++;
+      if (view.revision === state.view?.revision && !state.busy) {
+        update({...state});
+      } else {
+        update({...initial, view, health, busy: null});
+      }
+    } catch (error) {
+      if (active()) fail(error);
     } finally {
-      pending.current = null;
+      if (active()) pending = null;
     }
   }
-
-  function start() {
-    return init(true);
-  }
-
-  function restore() {
-    return init(false);
-  }
-
-  useEffect(() => { restore(); }, []);
 
   async function send(action, text = '') {
     if (!state.view?.options.includes(action)) return;
-    const running = pending.current?.action;
-    const canInterrupt = action === 'pause' || (action === 'change' && running !== 'change');
-    if (running && (!canInterrupt || running === 'pause')) return;
+    const running = pending?.action;
+    if (running === 'start' && state.busy) return;
+    if (running && running !== 'start' && (priority[action] || 0) <= (priority[running] || 0)) return;
+    if (priority[action] >= priority.pause) markIntent(action);
 
-    // Only pause or change can supersede a turn. Compare by identity, even
-    // if another turn with the same action has started in the meantime.
     const turn = {action};
-    pending.current = turn;
-    const active = () => pending.current === turn;
-    setState({...state, busy: action});
+    pending = turn;
+    const active = () => pending === turn;
+    update({...state, busy: action});
     try {
-      const {view, synced} = await submitTurn(token.current, state.view.revision, action, text, active);
+      let {view, synced} = await submitTurn(token, state.view.revision, action, text, active);
       if (!active()) return;
+      if (action === 'resume' && intent) view = await reconcile(view, active);
+      if (!active()) return;
+      markIntent(null);
       const clear = synced || view.paused || view.error || action === 'change' || action === 'resume';
       const replies = clear ? [] : [...state.replies, {action, text}].slice(-8);
-      setState({...state, view, synced, replies, busy: null});
+      update({...state, view, synced, replies, busy: null});
     } catch (error) {
-      if (!active()) return;
-      if (error.status === 404) {
-        token.current = null;
-        clearToken();
-      }
-      setState({...initial, busy: null, error: error.status === 404
-        ? 'Session expirée. Démarrez une nouvelle simulation.'
-        : 'Guidage interrompu. Contactez les secours. Démarrez une nouvelle simulation pour réessayer.'});
+      if (active()) fail(error);
     } finally {
-      if (active()) pending.current = null;
+      if (active()) pending = null;
     }
   }
 
-  return {...state, start, restore, send};
+  function pauseForCall() {
+    if (state.view?.paused && pending?.action !== 'resume') return;
+    if (intent) return;
+    markIntent('pause');
+    if (state.view?.options.includes('pause')) send('pause');
+    else if (!pending) init();
+    else update(state);
+  }
+
+  // Le lieu et le bilan sont indépendants du verrou et de la révision des tours.
+  async function resource(path, method, body) {
+    const owner = sessionKey;
+    function checkOwner() {
+      if (owner !== sessionKey) throw new DOMException('Session remplacée', 'InvalidStateError');
+    }
+    if (!token || !state.view) throw new Error('Session indisponible');
+    let data;
+    try {
+      data = await request('/sessions/' + token + path, method, body);
+    } catch (error) {
+      checkOwner();
+      if (error.status === 404 && state.view) {
+        pending = null;
+        fail(error);
+      }
+      throw error;
+    }
+    checkOwner();
+    return data;
+  }
+
+  async function declareGesture(record) {
+    if (state.view?.record !== record || record?.kind !== 'instruction' || state.busy) {
+      throw new Error('Fiche indisponible');
+    }
+    return resource('/gestures', 'POST', {
+      node_id: record.node_id, emergency: state.view.incident, performed: true,
+      protocol: {id: record.protocol_id, version: record.version, language: record.language},
+    });
+  }
+
+  function connect() {
+    init();
+    function onReturn(event) {
+      if (event.type === 'pageshow' && !event.persisted) return;
+      if (document.visibilityState === 'visible') init();
+    }
+    window.addEventListener('pageshow', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      pending = null;
+      window.removeEventListener('pageshow', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }
+
+  return {
+    connect, start: () => init(true), restore: () => init(), send, pauseForCall,
+    getLocation: () => resource('/location'),
+    saveLocation: body => resource('/location', 'PUT', body),
+    getBilan: () => resource('/bilan'), declareGesture,
+  };
+}
+
+export function useSession() {
+  const [state, setState] = React.useState(initial);
+  const [session] = React.useState(() => createSession(setState));
+  React.useEffect(session.connect, [session]);
+  return {...state, ...session};
 }

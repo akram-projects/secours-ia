@@ -14,7 +14,7 @@ from typing import Literal, cast
 from pydantic import TypeAdapter
 
 from .bilan import build_bilan, normalize_location, unknown_location
-from .decisions import MAX_OBSERVATIONS, Session
+from .decisions import MAX_OBSERVATIONS, Session, options
 from .models import (
     Action,
     Answer,
@@ -22,16 +22,18 @@ from .models import (
     CreatedSession,
     DeclaredGesture,
     GestureInput,
+    Language,
     LocationInput,
     LocationView,
     SessionView,
     Turn,
 )
-from .protocol import Protocol
+from .protocol import payload
 from .workflow import Workflow
 
 SessionCode = Literal[
-    'session_not_found', 'session_capacity', 'stale_revision', 'invalid_action', 'turn_in_progress'
+    'session_not_found', 'session_capacity', 'stale_revision', 'invalid_action', 'turn_in_progress',
+    'language_unavailable',
 ]
 INTERRUPT_PRIORITY: dict[Action, int] = {
     'change': 1,
@@ -76,7 +78,8 @@ class SessionError(Exception):
 class Entry:
     session: Session
     view: SessionView
-    expires: float
+    location_json: str | None
+    gestures_json: str
     running: Action | None = None
 
 
@@ -172,27 +175,30 @@ class SessionService:
     def _purge(self, cur: sqlite3.Cursor, now: float) -> None:
         cur.execute('DELETE FROM sessions WHERE expires_at <= ?', (now,))
 
-    def _load(self, cur: sqlite3.Cursor, token_hash: str) -> sqlite3.Row:
+    def _load(self, cur: sqlite3.Cursor, token_hash: str) -> Entry:
         row = cur.execute('SELECT * FROM sessions WHERE token_hash = ?', (token_hash,)).fetchone()
         if row is None:
             raise SessionError('session_not_found')
-        protocol = self._stored_protocol(row)
-        if protocol is None or row['protocol_version'] != protocol.version:
-            raise SessionError('session_not_found')
-        if row['node'] != 'intake' and row['node'] not in protocol.nodes:
-            raise SessionError('session_not_found')
-        return row
-
-    def _stored_protocol(self, row: sqlite3.Row) -> Protocol | None:
-        protocols = self.workflow.protocols.values()
-        return next((p for p in protocols if p.id == row['protocol_id']), None)
-
-    def _to_entry(self, row: sqlite3.Row) -> Entry:
-        protocol = self._stored_protocol(row)
-        assert protocol is not None  # checked by _load
+        # The validated view persists the language. Pre-upgrade views default to fr.
         view = SessionView.model_validate_json(row['view_json'])
+        protocols = self.workflow.protocols_for(view.language)
+        if view.node != row['node']:
+            raise SessionError('session_not_found')
+        # Intake has no active card. Older rows may carry an unrelated placeholder.
+        emergency = None
+        if view.node != 'intake':
+            protocol = next((p for p in protocols.values() if p.id == row['protocol_id']), None)
+            if (
+                protocol is None
+                or protocol.version != row['protocol_version']
+                or view.node not in protocol.nodes
+                or view.record != payload(protocol, view.node)
+            ):
+                raise SessionError('session_not_found')
+            emergency = protocol.emergency
         session = Session(
-            emergency=None if row['node'] == 'intake' else protocol.emergency,
+            language=view.language,
+            emergency=emergency,
             node=row['node'],
             paused=bool(row['paused']),
             pending=cast(Answer | None, row['pending']),
@@ -200,20 +206,25 @@ class SessionService:
             clarifications=row['clarifications'],
             relay=view.relay,
             incident=view.incident,
+            incident_protocol=view.incident_protocol,
             observations=view.observations,
         )
+        # Permissions are derived from the workflow, including for pre-upgrade rows.
+        view = view.model_copy(update={'options': options(protocols, session)})
         return Entry(
             session=session,
             view=view,
-            expires=row['expires_at'],
+            location_json=row['location_json'],
+            gestures_json=row['gestures_json'],
             running=cast(Action | None, row['running_action']),
         )
 
-    def create(self) -> CreatedSession:
+    def create(self, language: Language = 'fr') -> CreatedSession:
+        if language not in self.workflow.classifiers:
+            raise SessionError('language_unavailable')
         token = secrets.token_urlsafe(32)
         token_hash = _hash_token(token)
-        session, view = self.workflow.initial()
-        protocol = self.workflow.protocols[session.protocol]
+        session, view = self.workflow.initial(language)
         view_json = view.model_dump_json()
 
         with self._tx() as cur:
@@ -233,8 +244,8 @@ class SessionService:
                 """,
                 (
                     token_hash,
-                    protocol.id,
-                    protocol.version,
+                    '',
+                    '',
                     session.node,
                     int(session.paused),
                     session.pending,
@@ -252,16 +263,14 @@ class SessionService:
         token_hash = _hash_token(token)
         with self._tx() as cur:
             self._purge(cur, self.clock())
-            row = self._load(cur, token_hash)
-            return self._to_entry(row).view
+            return self._load(cur, token_hash).view
 
     def set_location(self, token: str, location: LocationInput) -> LocationView:
         token_hash = _hash_token(token)
         with self._tx() as cur:
             now = self.clock()
             self._purge(cur, now)
-            row = self._load(cur, token_hash)
-            entry = self._to_entry(row)
+            entry = self._load(cur, token_hash)
             if entry.session.relay == 'closed':
                 raise SessionError('invalid_action')
             saved = normalize_location(location, now)
@@ -279,8 +288,7 @@ class SessionService:
         token_hash = _hash_token(token)
         with self._tx() as cur:
             self._purge(cur, self.clock())
-            row = self._load(cur, token_hash)
-            raw = row['location_json']
+            raw = self._load(cur, token_hash).location_json
             return LocationView.model_validate_json(raw) if raw else unknown_location()
 
     def declare_gesture(self, token: str, gesture: GestureInput) -> DeclaredGesture:
@@ -288,19 +296,33 @@ class SessionService:
         with self._tx() as cur:
             now = self.clock()
             self._purge(cur, now)
-            row = self._load(cur, token_hash)
-            entry = self._to_entry(row)
+            entry = self._load(cur, token_hash)
             if entry.session.relay == 'closed':
                 raise SessionError('invalid_action')
-            emergency = gesture.emergency or entry.session.incident
-            if emergency is None or emergency not in self.workflow.protocols:
+            emergency = entry.session.incident
+            reference = entry.session.incident_protocol
+            if (
+                emergency is None
+                or reference is None
+                or reference.language != entry.session.language
+                or gesture.emergency not in (None, emergency)
+                or gesture.protocol not in (None, reference)
+            ):
                 raise SessionError('invalid_action')
-            node = self.workflow.protocols[emergency].nodes.get(gesture.node_id)
+            # A paused session can outlive its original catalogue. Never use the
+            # wording of a newer card just because its node ID still exists.
+            protocol = self.workflow.protocols_for(reference.language).get(emergency)
+            if protocol is None or (protocol.id, protocol.version, protocol.language) != (
+                reference.id, reference.version, reference.language
+            ):
+                raise SessionError('invalid_action')
+            node = protocol.nodes.get(gesture.node_id)
             if node is None or node.kind != 'instruction':
                 raise SessionError('invalid_action')
-            existing = _GESTURE_LIST.validate_json(row['gestures_json'])
+            existing = _GESTURE_LIST.validate_json(entry.gestures_json)
             declared = DeclaredGesture(
                 emergency=emergency,
+                protocol=reference,
                 node_id=gesture.node_id,
                 text=node.text,
                 declared_at=now,
@@ -321,12 +343,12 @@ class SessionService:
         with self._tx() as cur:
             now = self.clock()
             self._purge(cur, now)
-            row = self._load(cur, token_hash)
-            entry = self._to_entry(row)
-            raw_location = row['location_json']
+            entry = self._load(cur, token_hash)
+            raw_location = entry.location_json
             location = LocationView.model_validate_json(raw_location) if raw_location else None
-            gestures = _GESTURE_LIST.validate_json(row['gestures_json'])
-            return build_bilan(self.workflow.protocols, entry.session, location, gestures, now)
+            gestures = _GESTURE_LIST.validate_json(entry.gestures_json)
+            protocols = self.workflow.protocols_for(entry.session.language)
+            return build_bilan(protocols, entry.session, location, gestures, now)
 
     def delete(self, token: str) -> None:
         token_hash = _hash_token(token)
@@ -338,8 +360,7 @@ class SessionService:
         reservation_id = secrets.token_hex(16)
         with self._tx() as cur:
             self._purge(cur, self.clock())
-            row = self._load(cur, token_hash)
-            current = self._to_entry(row)
+            current = self._load(cur, token_hash)
             if current.session.revision != turn.revision:
                 raise SessionError('stale_revision')
             if turn.action not in current.view.options:
@@ -365,7 +386,8 @@ class SessionService:
             )
 
     def _commit(self, reserved: _Reservation, session: Session, view: SessionView) -> SessionView:
-        protocol = self.workflow.protocols[session.protocol]
+        protocols = self.workflow.protocols_for(session.language)
+        protocol = protocols[session.protocol] if session.node != 'intake' else None
         view_json = view.model_dump_json()
         with self._tx() as cur:
             now = self.clock()
@@ -388,8 +410,8 @@ class SessionService:
                 WHERE token_hash = ? AND running_id = ?
                 """,
                 (
-                    protocol.id,
-                    protocol.version,
+                    protocol.id if protocol else '',
+                    protocol.version if protocol else '',
                     session.node,
                     int(session.paused),
                     session.pending,

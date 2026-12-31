@@ -46,7 +46,7 @@ def at_step(c, step):
 
 def assert_referred(c, session):
     assert session['record'] == payload(load_protocol(), 'refer')
-    assert set(session['options']) == {'pause', 'change'}
+    assert set(session['options']) == {'pause', 'change', 'operator', 'on_site', 'close'}
     assert session['pending'] is None
     for blocked in ('yes', 'confirm', 'next'):
         turn(c, session, blocked, status=409)

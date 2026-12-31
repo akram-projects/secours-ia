@@ -53,6 +53,22 @@ def norm(text: str) -> str:
     return ' '.join(re.findall(r'[^\W_]+', plain))
 
 
+# Only explicit French answers that repeat the current question. A different
+# node, a qualification or an extra symptom must keep the normal safety checks.
+_RESTATEMENTS = {
+    ('cardiac_arrest', 'response'): re.compile(r'oui (il|elle|la personne) ne repond pas'),
+    ('cardiac_arrest', 'breathing'): re.compile(r'oui (il|elle|la personne) ne respire pas'),
+    ('choking', 'choking'): re.compile(r'oui (il|elle|la personne) s etouffe'),
+}
+
+
+def normalize_answer(text: str, emergency: str, node: str) -> str:
+    pattern = _RESTATEMENTS.get((emergency, node))
+    if pattern and '?' not in text and pattern.fullmatch(norm(text)):
+        return 'oui'
+    return text
+
+
 YES = {'oui', 'oui absolument', 'effectivement', 'c est exact', 'tout a fait'}
 NO = {'non', 'pas du tout', 'non absolument pas', 'non elle ne l est pas'}
 UNCERTAIN = {

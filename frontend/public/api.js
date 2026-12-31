@@ -18,6 +18,10 @@ export async function request(path, method = 'GET', body) {
   }
 }
 
+// Même ordre que INTERRUPT_PRIORITY côté serveur. Les options de la vue
+// déterminent toujours si la transition est encore possible.
+export const priority = {change: 1, pause: 2, operator: 3, on_site: 4, close: 5};
+
 export async function submitTurn(token, revision, action, text, active) {
   const path = '/sessions/' + token;
   const submit = (revision, action, text = '') =>
@@ -27,11 +31,12 @@ export async function submitTurn(token, revision, action, text, active) {
   } catch (error) {
     if (error.status !== 409 || !active()) throw error;
     const current = await request(path);
-    if (!active() || current.paused) return {view: current, synced: true};
+    if (!active()) return {view: current, synced: true};
     // An interrupt must still take effect if a previous reply just committed.
     // Never apply stale free text to a different question.
-    if (['change', 'pause', 'message'].includes(action)) {
-      return {view: await submit(current.revision, action === 'pause' ? 'pause' : 'change')};
+    const interrupt = action === 'message' ? 'change' : action;
+    if (priority[interrupt] && current.options.includes(interrupt)) {
+      return {view: await submit(current.revision, interrupt)};
     }
     return {view: current, synced: true};
   }

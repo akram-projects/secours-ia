@@ -57,35 +57,19 @@ def normalize_location(data: LocationInput, updated_at: float) -> LocationView:
     )
 
 
-def _build_incident(protocols: Protocols, incident: Incident | None) -> BilanIncident:
+def _build_incident(session: Session) -> BilanIncident:
+    incident = session.incident
     if incident is None:
         return BilanIncident(status='unknown', label='Inconnu')
-    protocol = protocols.get(incident)
+    protocol = session.incident_protocol
     return BilanIncident(
         status='identified',
         type=incident,
         label=INCIDENT_LABELS[incident],
         protocol_id=protocol.id if protocol else None,
         protocol_version=protocol.version if protocol else None,
+        language=protocol.language if protocol else None,
     )
-
-
-def _build_observations(
-    protocols: Protocols, session: Session
-) -> tuple[BilanObservation, ...]:
-    items: list[BilanObservation] = []
-    for obs in session.observations:
-        protocol = protocols.get(obs['emergency'])
-        node = protocol.nodes.get(obs['node_id']) if protocol else None
-        items.append(
-            BilanObservation(
-                emergency=obs['emergency'],
-                node_id=obs['node_id'],
-                question=node.text if node else obs['node_id'],
-                answer=obs['answer'],
-            )
-        )
-    return tuple(items)
 
 
 def _build_care_status(protocols: Protocols, session: Session) -> BilanCareStatus:
@@ -119,12 +103,13 @@ def build_bilan(
     else:
         session_status = 'active'
     return Bilan(
+        language=session.language,
         session_status=session_status,
         revision=session.revision,
         generated_at=now,
         location=location or unknown_location(),
-        incident=_build_incident(protocols, session.incident),
-        confirmed_observations=_build_observations(protocols, session),
+        incident=_build_incident(session),
+        confirmed_observations=tuple(BilanObservation(**obs) for obs in session.observations),
         declared_actions=BilanDeclaredActions(
             status='declared' if gestures else 'none_declared',
             items=gestures,

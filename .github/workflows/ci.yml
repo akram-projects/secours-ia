@@ -32,6 +32,14 @@ jobs:
           PROTOCOL_REPOSITORY: json
           SESSION_DB_PATH: ${{ runner.temp }}/sessions.db
         run: python -m pytest -q
+      - name: Installer Chromium pour Playwright
+        run: python -m playwright install --with-deps chromium
+      - name: Vérifier les parcours React et la PWA avec les services simulés
+        env:
+          CLASSIFIER: fixture
+          ALLOW_SYNTHETIC_CLOUD: '0'
+          PROTOCOL_REPOSITORY: json
+        run: python scripts/browser_live.py
 
   frontend:
     name: Vérification du frontend
@@ -56,5 +64,7 @@ jobs:
           for file in public/*.js; do
             node --check "$file"
           done
+      - name: Tester le frontend
+        run: npm test
       - name: Construire le frontend
         run: npm run build

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .config import ROOT
 from .http_client import HttpAdapter
-from .models import Record
+from .models import Language, Record
 
 COLLECTION = 'first_aid_sprint1'
 
@@ -52,7 +52,7 @@ class Protocol(ProtocolModel):
     emergency: Emergency = 'bleeding'
     id: str
     version: str
-    language: Literal['fr']
+    language: Language
     approval: Literal['draft_simulation_only']
     source: str
     scope: str
@@ -133,15 +133,41 @@ def load_protocol() -> Protocol:
     return Protocol.model_validate_json((ROOT / 'data/protocol.json').read_text(encoding='utf-8'))
 
 
+def index_protocols(protocols: tuple[Protocol, ...]) -> dict[Language, dict[Emergency, Protocol]]:
+    """Allow translated text only when identifiers, provenance and routing agree."""
+    catalog: dict[Language, dict[Emergency, Protocol]] = {}
+    for p in protocols:
+        books = catalog.setdefault(p.language, {})
+        if p.emergency in books or any(other.id == p.id for other in books.values()):
+            raise ValueError('Protocole en double pour cette langue')
+        books[p.emergency] = p
+    if 'fr' not in catalog:
+        raise ValueError('Catalogue français de référence manquant')
+    for p in protocols:
+        if p.language == 'fr':
+            continue
+        original = catalog['fr'].get(p.emergency)
+        if original is None or (
+            p.id != original.id or p.version != original.version or p.source != original.source
+            or p.entry != original.entry or p.safety != original.safety
+            or p.nodes.keys() != original.nodes.keys()
+        ):
+            raise ValueError('Traduction incompatible avec le protocole français')
+        for key, node in p.nodes.items():
+            reference = original.nodes[key]
+            if node.kind != reference.kind or node.targets() != reference.targets():
+                raise ValueError(f'Transitions différentes dans la traduction ({key})')
+    return catalog
+
+
 def load_protocols() -> tuple[Protocol, ...]:
-    """Every JSON file in data/ is one protocol, with one per emergency."""
+    """Load every variant for ingestion. Keep the French reference set first."""
     protocols = tuple(
         Protocol.model_validate_json(path.read_text(encoding='utf-8'))
         for path in sorted((ROOT / 'data').glob('*.json'))
     )
-    if len({p.emergency for p in protocols}) != len(protocols):
-        raise ValueError('Un seul protocole par urgence')
-    return protocols
+    index_protocols(protocols)
+    return tuple(sorted(protocols, key=lambda p: p.language != 'fr'))
 
 
 def point_id(protocol: Protocol, node_id: str) -> str:

@@ -1,9 +1,9 @@
-"""Shared, validated HTTP contracts for the French simulator."""
+"""Shared, validated HTTP contracts for the simulator."""
 
 import math
-from typing import Literal, NotRequired, Self
+from typing import Annotated, Literal, NotRequired, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from typing_extensions import TypedDict
 
 Action = Literal[
@@ -22,9 +22,10 @@ Action = Literal[
     'close',
 ]
 Answer = Literal['yes', 'no']
-# 'call' means a call was started and its result is unknown.
+# 'call' records the witness's intent only. Dialing and connection are unverified.
 Relay = Literal['call', 'operator', 'on_site', 'closed']
 Incident = Literal['bleeding', 'cardiac_arrest', 'choking']
+Language = Literal['fr', 'ar', 'ary']
 TurnFailure = Literal['classifier_unavailable', 'protocol_unavailable', 'protocol_mismatch']
 LocationSource = Literal['gps', 'manual', 'gps_and_manual']
 CareStatusCode = Literal[
@@ -37,18 +38,31 @@ CareStatusCode = Literal[
 ]
 
 
+class ProtocolRef(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    id: str
+    version: str
+    # All references written before language selection were French.
+    language: Language = 'fr'
+
+
 class Observation(TypedDict):
     """An answer confirmed by the witness, not a medical finding."""
 
     emergency: Incident
     node_id: str
     answer: Answer
+    # Older sessions stored only the three fields above.
+    question: NotRequired[str]
+    protocol_id: NotRequired[str]
+    protocol_version: NotRequired[str]
+    language: NotRequired[Language]
 
 
 class Record(TypedDict):
     protocol_id: str
     version: str
-    language: Literal['fr']
+    language: Language
     approval: Literal['draft_simulation_only']
     source: str
     node_id: str
@@ -70,10 +84,16 @@ class Turn(BaseModel):
         return self
 
 
+class StartSession(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    language: Language = 'fr'
+
+
 class SessionView(BaseModel):
     """Only verified content and state are returned. User text stays out of the view."""
 
     model_config = ConfigDict(extra='forbid', frozen=True)
+    language: Language = 'fr'
     node: str
     revision: int
     paused: bool
@@ -85,11 +105,22 @@ class SessionView(BaseModel):
     error_code: TurnFailure | None
     relay: Relay | None = None
     incident: Incident | None = None
+    incident_protocol: ProtocolRef | None = None
     observations: tuple[Observation, ...] = ()
 
 
 class CreatedSession(SessionView):
     session_id: str
+
+
+def _require_true(value: object) -> Literal[True]:
+    # Literal[True] alone also accepts numeric 1.
+    if value is not True:
+        raise ValueError('Confirmation explicite requise.')
+    return True
+
+
+ExplicitTrue = Annotated[Literal[True], BeforeValidator(_require_true)]
 
 
 class LocationInput(BaseModel):
@@ -99,7 +130,7 @@ class LocationInput(BaseModel):
     accuracy_m: float | None = Field(default=None, ge=0.0, le=100000.0)
     address: str | None = Field(default=None, max_length=300)
     landmark: str | None = Field(default=None, max_length=300)
-    confirmed: Literal[True] = True
+    confirmed: ExplicitTrue
 
     @model_validator(mode='after')
     def check_location(self) -> Self:
@@ -134,8 +165,9 @@ class LocationView(BaseModel):
 class GestureInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
     emergency: Incident | None = None
+    protocol: ProtocolRef | None = None
     node_id: str = Field(min_length=1, max_length=64)
-    performed: Literal[True] = True
+    performed: ExplicitTrue
 
 
 class DeclaredGesture(BaseModel):
@@ -144,6 +176,8 @@ class DeclaredGesture(BaseModel):
     node_id: str
     text: str
     declared_at: float
+    # Historical items may have only their original text.
+    protocol: ProtocolRef | None = None
 
 
 class BilanIncident(BaseModel):
@@ -153,13 +187,17 @@ class BilanIncident(BaseModel):
     label: str
     protocol_id: str | None = None
     protocol_version: str | None = None
+    language: Language | None = None
 
 
 class BilanObservation(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     emergency: Incident
     node_id: str
-    question: str
+    question: str | None = None
+    protocol_id: str | None = None
+    protocol_version: str | None = None
+    language: Language | None = None
     answer: Answer
 
 
@@ -181,6 +219,7 @@ class BilanCareStatus(BaseModel):
 class Bilan(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     session_status: Literal['active', 'paused', 'closed']
+    language: Language = 'fr'
     revision: int
     generated_at: float
     clinical_ready: Literal[False] = False
@@ -202,6 +241,7 @@ class Health(BaseModel):
     mode: Literal['demo'] = 'demo'
     clinical_ready: Literal[False] = False
     dependency_checks: Literal['not_performed'] = 'not_performed'
+    languages: tuple[Language, ...]
     classifier: str
     graph: str
     repository: str
