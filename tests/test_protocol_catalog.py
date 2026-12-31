@@ -1,5 +1,6 @@
 import pytest
 
+from app.classifier import FixtureClassifier
 from app.decisions import Session
 from app.protocol import (
     JsonRepository,
@@ -64,10 +65,45 @@ def test_choking_branch_distinguishes_effective_cough():
     protocols = load_protocols()
     protocol = next(p for p in protocols if p.emergency == "choking")
 
+    assert protocol.nodes["conscious"].no == "refer"
+    assert protocol.nodes["conscious"].unknown == "refer"
     assert protocol.nodes["effective_cough"].yes == "cough_support"
     assert protocol.nodes["effective_cough"].no == "back_blows"
     assert protocol.nodes["choking_monitor"].yes == "cleared"
-    assert protocol.nodes["choking_monitor"].no == "back_blows"
+    assert protocol.nodes["choking_monitor"].no == "effective_cough"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["python", "langgraph"])
+@pytest.mark.parametrize("first_answer", ["yes", "no"])
+@pytest.mark.parametrize(
+    "answers,expected",
+    [
+        (["no"], "refer"),
+        (["unknown"], "refer"),
+        (["yes", "unknown"], "refer"),
+        (["yes", "yes"], "cleared"),
+        (["yes", "no", "yes"], "cough_support"),
+        (["yes", "no", "no"], "back_blows"),
+        (["yes", "no", "unknown", "unknown"], "refer"),
+    ],
+)
+async def test_choking_reassessment(engine, first_answer, answers, expected):
+    protocol = next(p for p in load_protocols() if p.emergency == "choking")
+    flow = Workflow(protocol, FixtureClassifier(), JsonRepository(protocol), engine)
+    session, _ = await flow.run(Session(), "message", "Un adulte s’étouffe")
+    for step in ("scene", "adult", "choking", "conscious"):
+        assert session.node == step
+        session, _ = await flow.run(session, "yes")
+    assert session.node == "effective_cough"
+    session, _ = await flow.run(session, first_answer)
+    session, _ = await flow.run(session, "next")
+    assert session.node == "monitor_conscious"
+    for answer in answers:
+        assert protocol.nodes[session.node].kind == "question"
+        session, view = await flow.run(session, answer)
+    assert session.node == expected
+    assert view.record == payload(protocol, expected)
 
 
 @pytest.mark.asyncio
@@ -90,13 +126,13 @@ def test_existing_bleeding_protocol_still_loads():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "emergency,label,expected_node",
+    "emergency,label,checks,expected_node",
     [
-        ("cardiac_arrest", "cardiac_arrest", "cpr_start"),
-        ("choking", "choking", "cough_support"),
+        ("cardiac_arrest", "cardiac_arrest", 4, "cpr_start"),
+        ("choking", "choking", 5, "cough_support"),
     ],
 )
-async def test_new_protocols_route_and_retrieve_each_step(emergency, label, expected_node):
+async def test_new_protocols_route_and_retrieve_each_step(emergency, label, checks, expected_node):
     protocols = load_protocols()
     primary, *extra = protocols
 
@@ -119,7 +155,7 @@ async def test_new_protocols_route_and_retrieve_each_step(emergency, label, expe
     assert view.record == payload(next(p for p in protocols if p.emergency == emergency), "scene")
 
     protocol = next(p for p in protocols if p.emergency == emergency)
-    for _ in range(4):
+    for _ in range(checks):
         session, view = await workflow.run(session, "yes")
 
     assert session.node == expected_node
