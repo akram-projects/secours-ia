@@ -163,7 +163,7 @@ test('un relais sans appel survit à la coupure et ne rétrograde pas une prise 
 });
 
 test('seule une déclaration explicite envoie le geste avec sa référence exacte', async () => {
-  const {responses, turns, mount} = browser();
+  const {responses, mount} = browser();
   const record = {kind: 'instruction', protocol_id: 'demo', version: 'v1', language: 'fr', node_id: 'step'};
   responses.push({session_id: 'test', record, incident: 'choking', options: ['next'], revision: 3});
   const session = mount();
@@ -171,13 +171,15 @@ test('seule une déclaration explicite envoie le geste avec sa référence exact
   const card = session.state.view.record;
   const writes = [];
   globalThis.fetch = async (path, opts) => {
-    if (path.endsWith('/gestures')) writes.push(JSON.parse(opts.body));
+    writes.push([path.split('/').at(-1), JSON.parse(opts.body)]);
     return Response.json({...question, revision: 4});
   };
   await session.declareGesture(card);
   await session.send('next');
   await assert.rejects(session.declareGesture(card));
-  assert.deepEqual(writes, [{node_id: 'step', emergency: 'choking', performed: true,
-    protocol: {id: 'demo', version: 'v1', language: 'fr'}}]);
-  assert.equal(turns.length, 0);
+  assert.deepEqual(writes, [
+    ['gestures', {node_id: 'step', emergency: 'choking', performed: true,
+      protocol: {id: 'demo', version: 'v1', language: 'fr'}}],
+    ['turn', {revision: 3, action: 'next', text: ''}],
+  ]);
 });
