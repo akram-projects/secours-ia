@@ -28,10 +28,12 @@ export function createSession(render) {
   let token = read(STORAGE_KEY);
   let pauseRequested = !!token && read(PAUSE_KEY) === '1';
   let pending = null;
+  let sessionKey = 0;
+  let restored = 0;
 
   function update(next) {
     state = next;
-    render({...state, callPending: pauseRequested});
+    render({...state, callPending: pauseRequested, sessionKey, restored});
   }
 
   function markPause(value) {
@@ -40,6 +42,7 @@ export function createSession(render) {
   }
 
   function forget() {
+    sessionKey++;
     token = null;
     store(STORAGE_KEY, null);
     markPause(false);
@@ -98,6 +101,7 @@ export function createSession(render) {
       view = await reconcile(view, active);
       if (!active()) return;
       markPause(false);
+      restored++;
       if (view.revision === state.view?.revision && !state.busy) {
         update({...state});
       } else {
@@ -145,6 +149,23 @@ export function createSession(render) {
     else update(state);
   }
 
+  // Le lieu et le bilan sont indépendants du verrou et de la révision des tours.
+  async function resource(path, method, body) {
+    const owner = sessionKey;
+    if (!token || !state.view) throw new Error('Session indisponible');
+    try {
+      const data = await request('/sessions/' + token + path, method, body);
+      if (owner !== sessionKey) throw new Error('Session remplacée');
+      return data;
+    } catch (error) {
+      if (error.status === 404 && owner === sessionKey && state.view) {
+        pending = null;
+        fail(error);
+      }
+      throw error;
+    }
+  }
+
   function connect() {
     init();
     function onReturn(event) {
@@ -160,7 +181,12 @@ export function createSession(render) {
     };
   }
 
-  return {connect, start: () => init(true), restore: () => init(), send, pauseForCall};
+  return {
+    connect, start: () => init(true), restore: () => init(), send, pauseForCall,
+    getLocation: () => resource('/location'),
+    saveLocation: body => resource('/location', 'PUT', body),
+    getBilan: () => resource('/bilan'),
+  };
 }
 
 export function useSession() {

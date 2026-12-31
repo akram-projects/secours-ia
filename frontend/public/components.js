@@ -7,6 +7,9 @@ const paths = {
   change: 'M3 8h17l-4-4M21 16H4l4 4',
   example: 'M20 4H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l5-4h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM7 9h10M7 13h6',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
+  pin: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  report: 'M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 2h6v5H9zM8 12h8M8 16h6',
+  expand: 'm6 9 6 6 6-6',
 };
 
 export function icon(name) {
@@ -46,7 +49,7 @@ export function Header({view, busy, start, send, pauseForCall}) {
     h('div', {className: 'brand'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
       h('span', null, 'Secours', h('span', {className: 'accent'}, 'IA')),
       h('small', {className: 'demo'}, 'Démo')),
-    view?.revision > 0 && h('button', {className: 'reset', disabled: !!busy, onClick: start, 'aria-label': 'Nouvelle session',
+    view && h('button', {className: 'reset', disabled: !!busy, onClick: start, 'aria-label': 'Nouvelle session',
       title: 'Nouvelle session'}, icon('reset'), h('span', null, 'Nouvelle session')),
     change && h('button', {className: 'change', disabled: ['change', 'pause'].includes(busy),
       onClick: () => send('change')}, icon('change'), 'La situation a changé'),

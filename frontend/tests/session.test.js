@@ -100,3 +100,30 @@ test('une intention en attente ne rouvre ni une clôture ni une session expirée
     assert.equal(turns.length, 1);
   }
 });
+
+test('lieu et bilan indépendants des tours, requêtes tardives isolées', async () => {
+  const {responses, turns, mount} = browser();
+  const late = Promise.withResolvers();
+  responses.push({...intake, session_id: 'test'}, late.promise, 503, question, 204, {...intake, session_id: 'new'});
+  const session = mount();
+  await session.restore();
+  const old = session.getBilan();
+  await assert.rejects(session.getLocation(), {status: 503});
+  await session.send('message', 'Exercice');
+  assert.equal(session.state.view.revision, 1);
+  assert.deepEqual(turns, [{revision: 0, action: 'message', text: 'Exercice'}]);
+  await session.start();
+  late.resolve({location: {address: 'Test'}});
+  await assert.rejects(old, /remplacée/);
+  assert.equal(session.state.view.revision, 0);
+});
+
+test('une session supprimée détectée depuis le bilan masque aussi le guidage', async () => {
+  const {responses, mount} = browser();
+  responses.push({...question, session_id: 'test'}, 404);
+  const session = mount();
+  await session.restore();
+  await assert.rejects(session.getBilan(), {status: 404});
+  assert.equal(session.state.view, null);
+  assert.match(session.state.error, /expirée/);
+});

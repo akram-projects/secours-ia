@@ -1,7 +1,30 @@
 import {useSession} from './useSession.js';
-import {Header, Current, Responses, Recent, Footer, DialerHelp} from './components.js';
+import {Header, Current, Responses, Recent, Footer, DialerHelp, icon} from './components.js';
+import {LocationForm} from './location.js';
+import {Bilan} from './bilan.js';
 
 const h = React.createElement;
+
+function Resources({view, restored, getLocation, saveLocation, getBilan}) {
+  const [locationOpen, setLocationOpen] = React.useState(false);
+  const [bilanOpen, setBilanOpen] = React.useState(false);
+  const [refreshId, setRefreshId] = React.useState(0);
+  const refresh = () => setRefreshId(id => id + 1);
+
+  function panel(id, symbol, label, open, toggle, content) {
+    return h('section', {className: 'resource'},
+      h('h2', null, h('button', {onClick: () => toggle(!open), 'aria-expanded': open, 'aria-controls': id},
+        icon(symbol), label, icon('expand'))),
+      h('div', {id, hidden: !open, className: 'resource-body'}, content));
+  }
+
+  return h('div', {className: 'resources'},
+    panel('location', 'pin', 'Lieu de l’incident', locationOpen, setLocationOpen,
+      h(LocationForm, {open: locationOpen, closed: view.relay === 'closed', restored,
+        getLocation, saveLocation, onSaved: refresh})),
+    panel('report', 'report', 'Bilan pour les secours', bilanOpen, setBilanOpen,
+      bilanOpen && h(Bilan, {key: [view.revision, restored, refreshId].join('-'), getBilan, refresh})));
+}
 
 function App() {
   const session = useSession();
@@ -27,7 +50,8 @@ function App() {
           (session.callPending || view?.relay === 'call') && h(DialerHelp)),
         error && h('button', {className: 'primary', onClick: restore}, 'Réessayer'),
         !busy && view && h(Responses, {...session, key: view.revision}),
-        !busy && view && h(Recent, {replies}))),
+        !busy && view && h(Recent, {replies})),
+      view && h(Resources, {...session, key: session.sessionKey})),
     h(Footer, {record: busy ? null : view?.record}));
 }
 

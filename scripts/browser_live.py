@@ -29,6 +29,15 @@ def exercise(page):
             if (this.protocol !== 'tel:') return click.call(this);
             window.dials.push([this.href, !!document.querySelector('.instruction')]);
         };
+        Object.defineProperty(navigator, 'geolocation', {value: {
+            getCurrentPosition(ok, fail) {
+                window.gps = {accept: () => ok({coords: {latitude: 0, longitude: 0, accuracy: 12}}),
+                              refuse: () => fail({code: 1})};
+            },
+        }});
+        Object.defineProperty(navigator, 'clipboard', {value: {
+            async writeText(text) { window.copied = text; },
+        }});
     """)
     REPORT.mkdir(exist_ok=True)
     protocol = json.loads((ROOT / 'backend/data/protocol.json').read_text(encoding='utf-8'))
@@ -188,12 +197,118 @@ def exercise(page):
     page.reload()
     expect(button('Confirmer « Oui »')).to_be_enabled()
     # Simuler la suspension de la page avant l'envoi de la pause.
-    page.evaluate("window.fetch = () => new Promise(() => {})")
+    page.evaluate("() => { window.fetch = () => new Promise(() => {}); }")
     button(CALL).click()
     expect(page.locator('.instruction')).to_have_count(0)
     page.reload()
     expect(current).to_contain_text('Issue de l’appel inconnue')
     assert page.evaluate('window.dials.length') == 0
+    exercise_resources(page)
+
+
+def exercise_resources(page):
+    def button(label):
+        return page.get_by_role('button', name=label, exact=True)
+
+    def copy_report(expected):
+        expect(report).to_contain_text(expected)
+        page.evaluate("window.copied = ''")
+        button('Copier le bilan').click()
+        expect(page.get_by_text('Bilan copié.', exact=True)).to_be_visible()
+        assert page.evaluate(
+            "s => copied.includes(s) && copied.includes('Synthèse de simulation')", expected
+        )
+
+    report = page.locator('.bilan')
+    location = button('Lieu de l’incident')
+    summary = button('Bilan pour les secours')
+    gps = button('Obtenir ma position GPS')
+    save = button('Confirmer le lieu')
+    address = page.get_by_label('Adresse', exact=True)
+    landmark = page.get_by_label('Repère', exact=True)
+    message = page.get_by_label('Message')
+    button('Nouvelle session').click()
+    expect(message).to_be_enabled()
+    summary.click()
+    copy_report('Lieu inconnu')
+    location.click()
+    expect(save).to_be_disabled()
+    assert page.evaluate('!window.gps')
+    gps.click()
+    page.evaluate('gps.refuse()')
+    expect(page.get_by_text('Accès à la position refusé.', exact=False)).to_be_visible()
+    gps.click()
+    expect(message).to_be_enabled()
+    expect(button(CALL)).to_be_enabled()
+    address.fill('Adresse fictive')
+    page.evaluate('gps.accept()')
+    expect(page.locator('#location')).not_to_contain_text('Latitude')
+    gps.click()
+    page.evaluate('gps.accept()')
+    expect(page.locator('#location')).to_contain_text('Latitude 0')
+    landmark.fill('Repère fictif')
+    button('Actualiser le bilan').click()
+    expect(report).to_contain_text('Lieu inconnu')
+    save.click()
+    expect(page.locator('.place')).to_contain_text('Adresse fictive')
+    copy_report('Repère fictif')
+    expect(report).to_contain_text('Révision 0')
+    expect(report).to_contain_text('Longitude 0')
+    for width in (320, 360, 390, 1024):
+        page.set_viewport_size({'width': width, 'height': 740})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.reload()
+    location.click()
+    expect(page.locator('.place')).to_contain_text('Repère fictif')
+    button('Modifier le lieu').click()
+    button('Retirer le GPS').click()
+    address.fill('')
+    save.click()
+    expect(button('Modifier le lieu')).to_be_visible()
+    summary.click()
+    expect(report).to_contain_text('Repère fictif')
+    expect(report).not_to_contain_text('Latitude')
+
+    for text in ['Un adulte ne respire plus', 'oui']:
+        message.fill(text)
+        button('Envoyer').click()
+    expect(button('Confirmer « Oui »')).to_be_enabled()
+    expect(report).to_contain_text('Aucune réponse confirmée')
+    button('Corriger').click()
+    button('Oui').click()
+    expect(report).to_contain_text('Réponse du témoin : Oui')
+    button(CHANGE).click()
+    message.fill('Un adulte s’étouffe')
+    button('Envoyer').click()
+    expect(report).to_contain_text('Étouffement')
+    button(CALL).click()
+    copy_report('résultat inconnu')
+    button('Un opérateur me guide').click()
+    copy_report('Guidage par un opérateur')
+    button('Les secours sont sur place').click()
+    button('Terminer').click()
+    copy_report('Session clôturée')
+    expect(button('Modifier le lieu')).to_have_count(0)
+    page.evaluate("() => { navigator.clipboard.writeText = async () => { throw new Error() }; }")
+    button('Copier le bilan').click()
+    expect(page.get_by_label('Texte du bilan à copier')).to_be_focused()
+
+    button('Nouvelle session').click()
+    expect(message).to_be_enabled()
+    location.click()
+    gps.click()
+    button('Nouvelle session').click()
+    expect(message).to_be_enabled()
+    page.evaluate('gps.accept()')
+    location.click()
+    expect(page.locator('#location')).not_to_contain_text('Latitude')
+    summary.click()
+    expect(report).to_contain_text('Lieu inconnu')
+    page.reload()
+    expect(message).to_be_enabled()
+    button(CALL).click()
+    expect(button(RESUME)).to_be_enabled()
 
 
 def exercise_pwa(page):
