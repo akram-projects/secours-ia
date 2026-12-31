@@ -1,5 +1,6 @@
 """Shared, validated HTTP contracts for the French simulator."""
 
+import math
 from typing import Literal, NotRequired, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -25,6 +26,15 @@ Answer = Literal['yes', 'no']
 Relay = Literal['call', 'operator', 'on_site', 'closed']
 Incident = Literal['bleeding', 'cardiac_arrest', 'choking']
 TurnFailure = Literal['classifier_unavailable', 'protocol_unavailable', 'protocol_mismatch']
+LocationSource = Literal['gps', 'manual', 'gps_and_manual']
+CareStatusCode = Literal[
+    'no_professional_guidance',
+    'call_in_progress_unknown_outcome',
+    'operator_guided',
+    'on_site_care',
+    'closed',
+    'referred_no_confirmed_relay',
+]
 
 
 class Observation(TypedDict):
@@ -80,6 +90,106 @@ class SessionView(BaseModel):
 
 class CreatedSession(SessionView):
     session_id: str
+
+
+class LocationInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    accuracy_m: float | None = Field(default=None, ge=0.0, le=100000.0)
+    address: str | None = Field(default=None, max_length=300)
+    landmark: str | None = Field(default=None, max_length=300)
+    confirmed: Literal[True] = True
+
+    @model_validator(mode='after')
+    def check_location(self) -> Self:
+        has_lat = self.latitude is not None
+        has_lon = self.longitude is not None
+        if has_lat != has_lon:
+            raise ValueError('Latitude et longitude requises ensemble.')
+        if has_lat and not (math.isfinite(self.latitude) and math.isfinite(self.longitude)):
+            raise ValueError('Coordonnées GPS invalides.')
+        if self.accuracy_m is not None and (not has_lat or not math.isfinite(self.accuracy_m)):
+            raise ValueError('Précision GPS invalide.')
+        address = (self.address or '').strip()
+        landmark = (self.landmark or '').strip()
+        if not has_lat and not address and not landmark:
+            raise ValueError('Localisation GPS ou adresse/repère requis.')
+        return self
+
+
+class LocationView(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    status: Literal['confirmed', 'unknown']
+    confirmed: bool = False
+    source: LocationSource | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    accuracy_m: float | None = None
+    address: str | None = None
+    landmark: str | None = None
+    updated_at: float | None = None
+
+
+class GestureInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
+    emergency: Incident | None = None
+    node_id: str = Field(min_length=1, max_length=64)
+    performed: Literal[True] = True
+
+
+class DeclaredGesture(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    emergency: Incident
+    node_id: str
+    text: str
+    declared_at: float
+
+
+class BilanIncident(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    status: Literal['identified', 'unknown']
+    type: Incident | None = None
+    label: str
+    protocol_id: str | None = None
+    protocol_version: str | None = None
+
+
+class BilanObservation(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    emergency: Incident
+    node_id: str
+    question: str
+    answer: Answer
+
+
+class BilanDeclaredActions(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    status: Literal['declared', 'none_declared']
+    items: tuple[DeclaredGesture, ...] = ()
+    note: str = 'Une consigne affichée ne prouve pas qu’un geste a été effectué.'
+
+
+class BilanCareStatus(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    code: CareStatusCode
+    label: str
+    relay: Relay | None = None
+    paused: bool
+
+
+class Bilan(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    session_status: Literal['active', 'paused', 'closed']
+    revision: int
+    generated_at: float
+    clinical_ready: Literal[False] = False
+    disclaimer: str = 'Synthèse de simulation — ne constitue pas un constat médical.'
+    location: LocationView
+    incident: BilanIncident
+    confirmed_observations: tuple[BilanObservation, ...] = ()
+    declared_actions: BilanDeclaredActions
+    care_status: BilanCareStatus
 
 
 class ApiError(BaseModel):
