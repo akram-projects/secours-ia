@@ -176,6 +176,10 @@ class SessionService:
         row = cur.execute('SELECT * FROM sessions WHERE token_hash = ?', (token_hash,)).fetchone()
         if row is None:
             raise SessionError('session_not_found')
+        # Paused and closed sessions have no active card. Their stored protocol
+        # is a placeholder, and resuming always starts a new assessment.
+        if row['paused'] and row['node'] == 'intake':
+            return row
         protocol = self._stored_protocol(row)
         if protocol is None or row['protocol_version'] != protocol.version:
             raise SessionError('session_not_found')
@@ -188,11 +192,14 @@ class SessionService:
         return next((p for p in protocols if p.id == row['protocol_id']), None)
 
     def _to_entry(self, row: sqlite3.Row) -> Entry:
-        protocol = self._stored_protocol(row)
-        assert protocol is not None  # checked by _load
+        emergency = None
+        if row['node'] != 'intake':
+            protocol = self._stored_protocol(row)
+            assert protocol is not None  # checked by _load
+            emergency = protocol.emergency
         view = SessionView.model_validate_json(row['view_json'])
         session = Session(
-            emergency=None if row['node'] == 'intake' else protocol.emergency,
+            emergency=emergency,
             node=row['node'],
             paused=bool(row['paused']),
             pending=cast(Answer | None, row['pending']),
@@ -200,6 +207,7 @@ class SessionService:
             clarifications=row['clarifications'],
             relay=view.relay,
             incident=view.incident,
+            incident_protocol=view.incident_protocol,
             observations=view.observations,
         )
         return Entry(

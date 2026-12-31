@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from .classifier import Label
-from .models import Action, Answer, Observation, Relay, TurnFailure
+from .models import Action, Answer, Observation, ProtocolRef, Relay, TurnFailure
 from .protocol import Emergency, Protocol
 
 Protocols = Mapping[Emergency, Protocol]
@@ -44,6 +44,7 @@ class Session:
     relay: Relay | None = None
     # Kept through pauses and new assessments, for the report.
     incident: Emergency | None = None
+    incident_protocol: ProtocolRef | None = None
     observations: tuple[Observation, ...] = ()
 
     @property
@@ -100,7 +101,10 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
     if action not in options(protocols, old):
         raise ValueError('Action non autorisée dans cet état')
     fresh = Session(
-        revision=old.revision + 1, incident=old.incident, observations=old.observations
+        revision=old.revision + 1,
+        incident=old.incident,
+        incident_protocol=old.incident_protocol,
+        observations=old.observations,
     )
     if action in RELAYS:
         relay, notice = RELAYS[action]
@@ -120,7 +124,13 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
         for emergency, protocol in protocols.items():
             if label == emergency:
                 return Decision(
-                    replace(fresh, node=protocol.entry, emergency=emergency, incident=emergency)
+                    replace(
+                        fresh,
+                        node=protocol.entry,
+                        emergency=emergency,
+                        incident=emergency,
+                        incident_protocol=ProtocolRef(id=protocol.id, version=protocol.version),
+                    )
                 )
         if label in ('bleeding', 'cardiac_arrest', 'choking'):
             return Decision(fresh, SAFE)
@@ -136,7 +146,8 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
             'Situation incertaine. Décrivez brièvement ce qui se passe. ' + SAFE,
         )
 
-    node = protocols[old.protocol].nodes[old.node]
+    protocol = protocols[old.protocol]
+    node = protocol.nodes[old.node]
     fresh = replace(fresh, emergency=old.protocol)
     if action == 'reject':
         return clarify(protocols, current, 'Réponse non retenue. Répondez avec les boutons.')
@@ -146,7 +157,14 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
     elif action == 'yes' or action == 'no':
         answer = action
     if answer:
-        seen: Observation = {'emergency': old.protocol, 'node_id': old.node, 'answer': answer}
+        seen: Observation = {
+            'emergency': old.protocol,
+            'node_id': old.node,
+            'answer': answer,
+            'question': node.text,
+            'protocol_id': protocol.id,
+            'protocol_version': protocol.version,
+        }
         observations = (*old.observations, seen)[-MAX_OBSERVATIONS:]
         return Decision(replace(fresh, node=node.target(answer), observations=observations))
     if action == 'next':

@@ -83,6 +83,7 @@ class Workflow:
             error_code=decision.failure,
             relay=session.relay,
             incident=session.incident,
+            incident_protocol=session.incident_protocol,
             observations=session.observations,
         )
 
@@ -149,6 +150,7 @@ class Workflow:
                         revision=session.revision,
                         paused=True,
                         incident=session.incident,
+                        incident_protocol=session.incident_protocol,
                         observations=session.observations,
                     ),
                     'Référentiel indisponible ou incohérent. ' + SAFE,

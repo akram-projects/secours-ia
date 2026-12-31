@@ -1,9 +1,9 @@
 """Shared, validated HTTP contracts for the French simulator."""
 
 import math
-from typing import Literal, NotRequired, Self
+from typing import Annotated, Literal, NotRequired, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from typing_extensions import TypedDict
 
 Action = Literal[
@@ -37,12 +37,22 @@ CareStatusCode = Literal[
 ]
 
 
+class ProtocolRef(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    id: str
+    version: str
+
+
 class Observation(TypedDict):
     """An answer confirmed by the witness, not a medical finding."""
 
     emergency: Incident
     node_id: str
     answer: Answer
+    # Older sessions stored only the three fields above.
+    question: NotRequired[str]
+    protocol_id: NotRequired[str]
+    protocol_version: NotRequired[str]
 
 
 class Record(TypedDict):
@@ -85,11 +95,22 @@ class SessionView(BaseModel):
     error_code: TurnFailure | None
     relay: Relay | None = None
     incident: Incident | None = None
+    incident_protocol: ProtocolRef | None = None
     observations: tuple[Observation, ...] = ()
 
 
 class CreatedSession(SessionView):
     session_id: str
+
+
+def _require_true(value: object) -> Literal[True]:
+    # Literal[True] alone also accepts numeric 1.
+    if value is not True:
+        raise ValueError('Confirmation explicite requise.')
+    return True
+
+
+ExplicitTrue = Annotated[Literal[True], BeforeValidator(_require_true)]
 
 
 class LocationInput(BaseModel):
@@ -99,7 +120,7 @@ class LocationInput(BaseModel):
     accuracy_m: float | None = Field(default=None, ge=0.0, le=100000.0)
     address: str | None = Field(default=None, max_length=300)
     landmark: str | None = Field(default=None, max_length=300)
-    confirmed: Literal[True] = True
+    confirmed: ExplicitTrue
 
     @model_validator(mode='after')
     def check_location(self) -> Self:
@@ -135,7 +156,7 @@ class GestureInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
     emergency: Incident | None = None
     node_id: str = Field(min_length=1, max_length=64)
-    performed: Literal[True] = True
+    performed: ExplicitTrue
 
 
 class DeclaredGesture(BaseModel):
@@ -159,7 +180,9 @@ class BilanObservation(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     emergency: Incident
     node_id: str
-    question: str
+    question: str | None = None
+    protocol_id: str | None = None
+    protocol_version: str | None = None
     answer: Answer
 
 

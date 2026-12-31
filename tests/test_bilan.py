@@ -1,10 +1,12 @@
 """Location registration, witness-declared gestures and structured first-aid report (S2-04)."""
 
 import asyncio
+import json
 import sqlite3
 
 import httpx
 import pytest
+import app.main as main
 from app.classifier import FixtureClassifier
 from app.config import Settings
 from app.main import create_app
@@ -75,7 +77,7 @@ def test_location_lifecycle_validation_and_persistence(tmp_path):
 
         gps = c1.put(
             path + '/location',
-            json={'latitude': 33.5731, 'longitude': -7.5898, 'accuracy_m': 12.5},
+            json={'latitude': 33.5731, 'longitude': -7.5898, 'accuracy_m': 12.5, 'confirmed': True},
         )
         assert gps.status_code == 200
         assert gps.json()['status'] == 'confirmed'
@@ -89,6 +91,7 @@ def test_location_lifecycle_validation_and_persistence(tmp_path):
                 'longitude': -7.5898,
                 'address': '  12 Rue Test  ',
                 'landmark': '  Face pharmacie  ',
+                'confirmed': True,
             },
         )
         assert combined.status_code == 200
@@ -110,7 +113,7 @@ def test_location_lifecycle_validation_and_persistence(tmp_path):
             {'address': '12 Rue secrete', 'confirmed': False},
             {'address': '12 Rue secrete', 'extra': 'bad'},
         ]:
-            err = c1.put(path + '/location', json=bad)
+            err = c1.put(path + '/location', json={'confirmed': True, **bad})
             assert err.status_code == 422
             assert err.json()['code'] == 'invalid_request'
             assert 'secrete' not in err.text
@@ -120,6 +123,24 @@ def test_location_lifecycle_validation_and_persistence(tmp_path):
         assert restored.status_code == 200
         assert restored.json()['source'] == 'gps_and_manual'
         assert restored.json()['address'] == '12 Rue Test'
+
+
+def test_location_and_gesture_require_explicit_confirmation():
+    with TestClient(create_app(Settings())) as client:
+        path = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        _turn(client, path, 0, 'message', BLEEDING)
+        for method, endpoint, body, flag in [
+            ('PUT', '/location', {'address': 'Adresse fictive'}, 'confirmed'),
+            ('POST', '/gestures', {'node_id': 'pressure'}, 'performed'),
+        ]:
+            assert client.request(method, path + endpoint, json=body).status_code == 422
+            for value in (False, None, 1, 1.0, 'true'):
+                response = client.request(method, path + endpoint, json={**body, flag: value})
+                assert response.status_code == 422
+                assert response.json()['code'] == 'invalid_request'
+        bilan = client.get(path + '/bilan').json()
+        assert bilan['location']['status'] == 'unknown'
+        assert bilan['declared_actions']['items'] == []
 
 
 def test_bilan_unknowns_pending_and_instruction_truthfulness():
@@ -151,6 +172,8 @@ def test_bilan_unknowns_pending_and_instruction_truthfulness():
         assert len(bilan['confirmed_observations']) == 1
         assert bilan['confirmed_observations'][0] == {
             'emergency': 'bleeding',
+            'protocol_id': protocol.id,
+            'protocol_version': protocol.version,
             'node_id': 'scene',
             'question': protocol.nodes['scene'].text,
             'answer': 'yes',
@@ -166,12 +189,12 @@ def test_bilan_unknowns_pending_and_instruction_truthfulness():
         assert mid['declared_actions']['items'] == []
 
         # Non-instruction nodes or invalid declarations are rejected.
-        assert c.post(path + '/gestures', json={'node_id': 'scene'}).status_code == 409
-        assert c.post(path + '/gestures', json={'node_id': 'refer'}).status_code == 409
-        assert c.post(path + '/gestures', json={'node_id': 'unknown_node'}).status_code == 409
+        for node_id in ('scene', 'refer', 'unknown_node'):
+            invalid = c.post(path + '/gestures', json={'node_id': node_id, 'performed': True})
+            assert invalid.status_code == 409
 
         # Explicit witness gesture declaration is recorded.
-        g = c.post(path + '/gestures', json={'node_id': 'pressure'})
+        g = c.post(path + '/gestures', json={'node_id': 'pressure', 'performed': True})
         assert g.status_code == 201
         assert g.json()['node_id'] == 'pressure'
         assert g.json()['text'] == protocol.nodes['pressure'].text
@@ -191,8 +214,10 @@ def test_bilan_accessible_across_pause_relay_terminal_and_closure(tmp_path):
         path = f'/api/sessions/{token}'
         s = _turn(c1, path, 0, 'message', BLEEDING)
         s = _turn(c1, path, s['revision'], 'yes')
-        assert c1.put(path + '/location', json={'landmark': 'Devant le lycée'}).status_code == 200
-        assert c1.post(path + '/gestures', json={'node_id': 'pressure'}).status_code == 201
+        location = {'landmark': 'Devant le lycée', 'confirmed': True}
+        gesture = {'node_id': 'pressure', 'performed': True}
+        assert c1.put(path + '/location', json=location).status_code == 200
+        assert c1.post(path + '/gestures', json=gesture).status_code == 201
 
         for action, expected_status, expected_code in [
             ('pause', 'paused', 'call_in_progress_unknown_outcome'),
@@ -212,8 +237,10 @@ def test_bilan_accessible_across_pause_relay_terminal_and_closure(tmp_path):
             assert len(data['declared_actions']['items']) == 1
 
         # Closed session cannot be mutated, but bilan and location remain readable.
-        assert c1.put(path + '/location', json={'address': 'Autre'}).status_code == 409
-        assert c1.post(path + '/gestures', json={'node_id': 'maintain'}).status_code == 409
+        new_location = {'address': 'Autre', 'confirmed': True}
+        new_gesture = {'node_id': 'maintain', 'performed': True}
+        assert c1.put(path + '/location', json=new_location).status_code == 409
+        assert c1.post(path + '/gestures', json=new_gesture).status_code == 409
 
     # Survives server restart while closed, until deleted or expired.
     with TestClient(create_app(settings)) as c2:
@@ -222,6 +249,90 @@ def test_bilan_accessible_across_pause_relay_terminal_and_closure(tmp_path):
         assert c2.delete(path).status_code == 204
         assert c2.get(path + '/bilan').status_code == 404
         assert c2.get(path + '/location').status_code == 404
+
+
+@pytest.mark.parametrize('actions', [('pause',), ('yes', 'pause'), ('yes', 'pause', 'close')])
+def test_bilan_keeps_incident_and_questions_after_protocol_update(tmp_path, monkeypatch, actions):
+    settings = Settings(session_db_path=str(tmp_path / 'sessions.db'))
+    bleeding, choking = load_protocol(), _choking_protocol()
+    monkeypatch.setattr(main, 'load_protocols', lambda: (bleeding, choking))
+    with TestClient(create_app(settings)) as client:
+        path = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        view = _turn(client, path, 0, 'message', 'Un adulte s’étouffe')
+        for action in actions:
+            view = _turn(client, path, view['revision'], action)
+        original = client.get(path + '/bilan').json()
+        assert original['incident']['protocol_version'] == choking.version
+        if 'yes' in actions:
+            (answer,) = original['confirmed_observations']
+            assert answer['question'] == choking.nodes['scene'].text
+            assert answer['protocol_version'] == choking.version
+
+    updated = choking.model_dump()
+    updated['version'] = '0.2'
+    updated['nodes']['scene']['text'] = 'Nouvelle question de test ?'
+    new_protocol = Protocol.model_validate(updated)
+    monkeypatch.setattr(main, 'load_protocols', lambda: (bleeding, new_protocol))
+    with TestClient(create_app(settings)) as client:
+        restored = client.get(path + '/bilan').json()
+        assert restored['incident'] == original['incident']
+        assert restored['confirmed_observations'] == original['confirmed_observations']
+        if view['relay'] == 'call':
+            view = _turn(client, path, view['revision'], 'resume')
+            view = _turn(client, path, view['revision'], 'message', BLEEDING)
+            _turn(client, path, view['revision'], 'yes')
+            current = client.get(path + '/bilan').json()
+            assert current['incident']['protocol_id'] == bleeding.id
+            assert current['confirmed_observations'][:-1] == original['confirmed_observations']
+            assert current['confirmed_observations'][-1]['protocol_id'] == bleeding.id
+
+
+def test_protocol_update_keeps_paused_bilan_but_blocks_obsolete_guidance(tmp_path, monkeypatch):
+    settings = Settings(session_db_path=str(tmp_path / 'sessions.db'))
+    with TestClient(create_app(settings)) as client:
+        paused = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        active = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        for path in (paused, active):
+            _turn(client, path, 0, 'message', BLEEDING)
+            _turn(client, path, 1, 'yes')
+        _turn(client, paused, 2, 'pause')
+        original = client.get(paused + '/bilan').json()
+
+    updated = load_protocol().model_copy(update={'version': 'new-version'})
+    monkeypatch.setattr(main, 'load_protocols', lambda: (updated,))
+    with TestClient(create_app(settings)) as client:
+        assert client.get(active).status_code == 404
+        restored = client.get(paused + '/bilan')
+        assert restored.status_code == 200
+        assert restored.json()['incident'] == original['incident']
+        assert restored.json()['confirmed_observations'] == original['confirmed_observations']
+        assert _turn(client, paused, 3, 'resume')['node'] == 'intake'
+
+
+def test_legacy_bilan_does_not_invent_missing_question_or_version(tmp_path):
+    db_path = tmp_path / 'sessions.db'
+    settings = Settings(session_db_path=str(db_path))
+    with TestClient(create_app(settings)) as client:
+        path = '/api/sessions/' + client.post('/api/sessions').json()['session_id']
+        _turn(client, path, 0, 'message', BLEEDING)
+        _turn(client, path, 1, 'yes')
+        _turn(client, path, 2, 'pause')
+
+    with sqlite3.connect(db_path) as conn:
+        view = json.loads(conn.execute('SELECT view_json FROM sessions').fetchone()[0])
+        view.pop('incident_protocol', None)
+        view['observations'] = [{'emergency': 'bleeding', 'node_id': 'scene', 'answer': 'yes'}]
+        conn.execute('UPDATE sessions SET view_json = ?', (json.dumps(view),))
+
+    with TestClient(create_app(settings)) as client:
+        bilan = client.get(path + '/bilan').json()
+        assert bilan['incident']['type'] == 'bleeding'
+        assert bilan['incident']['protocol_id'] is None
+        assert bilan['incident']['protocol_version'] is None
+        (observation,) = bilan['confirmed_observations']
+        assert observation['answer'] == 'yes'
+        assert observation['question'] is None
+        assert observation['protocol_version'] is None
 
 
 def test_bilan_on_terminal_referral_and_multi_protocol():
@@ -283,7 +394,7 @@ async def test_location_update_does_not_conflict_with_in_flight_turn():
             await asyncio.wait_for(slow.started.wait(), 2)
             loc = await client.put(
                 f'/api/sessions/{token}/location',
-                json={'address': '5 Avenue Mohammed V'},
+                json={'address': '5 Avenue Mohammed V', 'confirmed': True},
             )
             assert loc.status_code == 200
         finally:
@@ -328,13 +439,17 @@ def test_sqlite_migrates_legacy_sessions_table_and_openapi_contracts(tmp_path):
     )
     try:
         token = sessions.create().session_id
-        saved = sessions.set_location(token, LocationInput(address='10 Rue Atlas'))
+        saved = sessions.set_location(token, LocationInput(address='10 Rue Atlas', confirmed=True))
         assert saved.address == '10 Rue Atlas'
         assert sessions.get_bilan(token).location.address == '10 Rue Atlas'
     finally:
         sessions.close()
 
-    paths = create_app(Settings()).openapi()['paths']
+    schema = create_app(Settings()).openapi()
+    models = schema['components']['schemas']
+    assert 'confirmed' in models['LocationInput']['required']
+    assert 'performed' in models['GestureInput']['required']
+    paths = schema['paths']
     assert paths['/api/sessions/{token}/location']['put']['responses']['200']['content'][
         'application/json'
     ]['schema']['$ref'].endswith('/LocationView')
