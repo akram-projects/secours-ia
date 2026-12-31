@@ -174,6 +174,7 @@ def test_bilan_unknowns_pending_and_instruction_truthfulness():
             'emergency': 'bleeding',
             'protocol_id': protocol.id,
             'protocol_version': protocol.version,
+            'language': 'fr',
             'node_id': 'scene',
             'question': protocol.nodes['scene'].text,
             'answer': 'yes',
@@ -320,12 +321,14 @@ def test_legacy_bilan_does_not_invent_missing_question_or_version(tmp_path):
 
     with sqlite3.connect(db_path) as conn:
         view = json.loads(conn.execute('SELECT view_json FROM sessions').fetchone()[0])
+        view.pop('language')
         view.pop('incident_protocol', None)
         view['observations'] = [{'emergency': 'bleeding', 'node_id': 'scene', 'answer': 'yes'}]
         conn.execute('UPDATE sessions SET view_json = ?', (json.dumps(view),))
 
     with TestClient(create_app(settings)) as client:
         bilan = client.get(path + '/bilan').json()
+        assert client.get(path).json()['language'] == bilan['language'] == 'fr'
         assert bilan['incident']['type'] == 'bleeding'
         assert bilan['incident']['protocol_id'] is None
         assert bilan['incident']['protocol_version'] is None

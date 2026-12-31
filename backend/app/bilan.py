@@ -68,6 +68,7 @@ def _build_incident(session: Session) -> BilanIncident:
         label=INCIDENT_LABELS[incident],
         protocol_id=protocol.id if protocol else None,
         protocol_version=protocol.version if protocol else None,
+        language=protocol.language if protocol else None,
     )
 
 
@@ -102,6 +103,7 @@ def build_bilan(
     else:
         session_status = 'active'
     return Bilan(
+        language=session.language,
         session_status=session_status,
         revision=session.revision,
         generated_at=now,

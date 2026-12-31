@@ -22,11 +22,12 @@ async def _probe(service: Checkable) -> bool:
 
 
 async def readiness(workflow: Workflow) -> Readiness:
-    classifier, graph, repository = await asyncio.gather(
-        _probe(workflow.classifier),
+    graph, repository, *classifiers = await asyncio.gather(
         _probe(workflow),
         _probe(workflow.cards),
+        *(_probe(adapter) for adapter in workflow.classifiers.values()),
     )
+    classifier = all(classifiers)
     return Readiness(
         status='ready' if classifier and graph and repository else 'unavailable',
         checks=Checks(classifier=classifier, graph=graph, repository=repository),

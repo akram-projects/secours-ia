@@ -19,11 +19,13 @@ from .models import (
     LocationView,
     Readiness,
     SessionView,
+    StartSession,
     Turn,
 )
 from .sessions import SessionCode, SessionError, SessionService
 
 ERRORS: dict[SessionCode, tuple[int, str]] = {
+    'language_unavailable': (422, 'Langue indisponible pour cette simulation.'),
     'session_not_found': (404, 'Session inconnue ou expirée'),
     'session_capacity': (503, 'Capacité de démonstration atteinte'),
     'stale_revision': (409, 'Révision obsolète. Rechargez la session.'),
@@ -69,7 +71,10 @@ def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> N
     @router.get('/health')
     async def health() -> Health:
         return Health(
-            classifier=settings.classifier, graph=settings.graph, repository=settings.repository
+            languages=tuple(sessions.workflow.classifiers),
+            classifier=settings.classifier,
+            graph=settings.graph,
+            repository=settings.repository,
         )
 
     @router.get('/health/ready', responses={503: {'model': Readiness}})
@@ -79,9 +84,11 @@ def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> N
             response.status_code = 503
         return result
 
-    @router.post('/sessions', status_code=201, responses={503: {'model': ApiError}})
-    async def start() -> CreatedSession:
-        return sessions.create()
+    @router.post(
+        '/sessions', status_code=201, responses={422: {'model': ApiError}, 503: {'model': ApiError}}
+    )
+    async def start(body: StartSession | None = None) -> CreatedSession:
+        return sessions.create(body.language if body else 'fr')
 
     @router.get('/sessions/{token}', responses={404: {'model': ApiError}})
     async def get(token: str) -> SessionView:

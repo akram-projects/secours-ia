@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from .classifier import Label
-from .models import Action, Answer, Observation, ProtocolRef, Relay, TurnFailure
+from .models import Action, Answer, Language, Observation, ProtocolRef, Relay, TurnFailure
 from .protocol import Emergency, Protocol
 
 Protocols = Mapping[Emergency, Protocol]
@@ -36,6 +36,7 @@ Interpretation = Label | Literal['unavailable']
 @dataclass(frozen=True)
 class Session:
     node: str = 'intake'
+    language: Language = 'fr'
     paused: bool = False
     pending: Answer | None = None
     revision: int = 0
@@ -77,6 +78,8 @@ def options(protocols: Protocols, session: Session) -> tuple[Action, ...]:
 
 
 def clarify(protocols: Protocols, session: Session, notice: str) -> Decision:
+    if session.node == 'intake' and session.protocol not in protocols:
+        return Decision(session, SAFE)
     protocol = protocols[session.protocol]
     rules = protocol.safety
     target = session.node
@@ -102,6 +105,7 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
     if action not in options(protocols, old):
         raise ValueError('Action non autorisée dans cet état')
     fresh = Session(
+        language=old.language,
         revision=old.revision + 1,
         incident=old.incident,
         incident_protocol=old.incident_protocol,
@@ -167,6 +171,7 @@ def decide(protocols: Protocols, old: Session, action: Action, label: Interpreta
             'question': node.text,
             'protocol_id': protocol.id,
             'protocol_version': protocol.version,
+            'language': protocol.language,
         }
         observations = (*old.observations, seen)[-MAX_OBSERVATIONS:]
         return Decision(replace(fresh, node=node.target(answer), observations=observations))

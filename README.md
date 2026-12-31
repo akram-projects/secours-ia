@@ -21,6 +21,12 @@ Si un tiers a déjà appelé, utilisez directement **Un opérateur me guide** ou
 
 Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** supprime la précédente, y compris son bilan. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
 
+## Préparation des langues du sprint 3
+
+Seul le français est disponible dans la démo. Le champ `languages` de `GET /api/health` indique les langues configurées. `POST /api/sessions` accepte un corps facultatif comme `{"language":"fr"}`. Sans ce champ, les sessions nouvelles et les anciennes sessions SQLite utilisent le français. Une langue non disponible est refusée avec le statut HTTP 422.
+
+Pour préparer l’arabe standard (`ar`) et la darija (`ary`), le serveur vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Une langue nécessite les trois parcours et un classificateur dédié. Les tests utilisent des variantes fictives. La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. Les traductions, leur relecture et la voix restent à réaliser.
+
 ## Démarrer avec Docker Compose
 
 Installez **Docker avec Compose v2** et démarrez Docker. Compose construit l’interface React et lance FastAPI, LangGraph et Qdrant. Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.

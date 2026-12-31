@@ -15,13 +15,14 @@ from app.workflow import Workflow
 
 def test_three_protocol_catalog_is_valid_and_unique():
     protocols = load_protocols()
+    french = [p for p in protocols if p.language == 'fr']
 
-    assert {protocol.emergency for protocol in protocols} == {
+    assert {protocol.emergency for protocol in french} == {
         "bleeding",
         "cardiac_arrest",
         "choking",
     }
-    assert len(protocols) == 3
+    assert len(french) == 3
     assert len(
         {
             point_id(protocol, node_id)

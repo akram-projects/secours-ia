@@ -1,4 +1,4 @@
-"""Shared, validated HTTP contracts for the French simulator."""
+"""Shared, validated HTTP contracts for the simulator."""
 
 import math
 from typing import Annotated, Literal, NotRequired, Self
@@ -56,12 +56,13 @@ class Observation(TypedDict):
     question: NotRequired[str]
     protocol_id: NotRequired[str]
     protocol_version: NotRequired[str]
+    language: NotRequired[Language]
 
 
 class Record(TypedDict):
     protocol_id: str
     version: str
-    language: Literal['fr']
+    language: Language
     approval: Literal['draft_simulation_only']
     source: str
     node_id: str
@@ -83,10 +84,16 @@ class Turn(BaseModel):
         return self
 
 
+class StartSession(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    language: Language = 'fr'
+
+
 class SessionView(BaseModel):
     """Only verified content and state are returned. User text stays out of the view."""
 
     model_config = ConfigDict(extra='forbid', frozen=True)
+    language: Language = 'fr'
     node: str
     revision: int
     paused: bool
@@ -180,6 +187,7 @@ class BilanIncident(BaseModel):
     label: str
     protocol_id: str | None = None
     protocol_version: str | None = None
+    language: Language | None = None
 
 
 class BilanObservation(BaseModel):
@@ -189,6 +197,7 @@ class BilanObservation(BaseModel):
     question: str | None = None
     protocol_id: str | None = None
     protocol_version: str | None = None
+    language: Language | None = None
     answer: Answer
 
 
@@ -210,6 +219,7 @@ class BilanCareStatus(BaseModel):
 class Bilan(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     session_status: Literal['active', 'paused', 'closed']
+    language: Language = 'fr'
     revision: int
     generated_at: float
     clinical_ready: Literal[False] = False
@@ -231,6 +241,7 @@ class Health(BaseModel):
     mode: Literal['demo'] = 'demo'
     clinical_ready: Literal[False] = False
     dependency_checks: Literal['not_performed'] = 'not_performed'
+    languages: tuple[Language, ...]
     classifier: str
     graph: str
     repository: str
