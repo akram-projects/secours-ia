@@ -20,6 +20,13 @@ class Settings:
     groq_model: str = 'openai/gpt-oss-20b'
     allow_cloud: bool = False
     session_db_path: str = ':memory:'
+    transcriber: str = 'fixture'
+    whisper_model: str = 'small'
+    whisper_device: str = 'cpu'
+    whisper_compute_type: str = 'int8'
+    whisper_model_dir: str = ''
+    whisper_max_audio_bytes: int = 10 * 1024 * 1024
+    whisper_timeout_seconds: float = 30.0
 
     @classmethod
     def env(cls) -> 'Settings':
@@ -34,6 +41,13 @@ class Settings:
             groq_model=os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'),
             allow_cloud=os.getenv('ALLOW_SYNTHETIC_CLOUD', '') == '1',
             session_db_path=os.getenv('SESSION_DB_PATH', str(ROOT / 'data' / 'sessions.db')),
+            transcriber=os.getenv('TRANSCRIBER', 'fixture'),
+            whisper_model=os.getenv('WHISPER_MODEL', 'small'),
+            whisper_device=os.getenv('WHISPER_DEVICE', 'cpu'),
+            whisper_compute_type=os.getenv('WHISPER_COMPUTE_TYPE', 'int8'),
+            whisper_model_dir=os.getenv('WHISPER_MODEL_DIR', str(ROOT / 'data' / 'whisper')),
+            whisper_max_audio_bytes=int(os.getenv('MAX_AUDIO_BYTES', str(10 * 1024 * 1024))),
+            whisper_timeout_seconds=float(os.getenv('TRANSCRIBE_TIMEOUT_SECONDS', '30.0')),
         )
 
     def validate(self) -> None:
@@ -45,8 +59,15 @@ class Settings:
             self.classifier not in ('fixture', 'groq')
             or self.graph not in ('python', 'langgraph')
             or self.repository not in ('json', 'qdrant')
+            or self.transcriber not in ('fixture', 'faster_whisper')
         ):
             raise ValueError('Configuration inconnue.')
+        if not self.whisper_model.strip() or not self.whisper_compute_type.strip():
+            raise ValueError('Configuration Whisper invalide.')
+        if self.whisper_device not in ('cpu', 'cuda', 'auto'):
+            raise ValueError('Périphérique Whisper invalide.')
+        if self.whisper_max_audio_bytes <= 0 or self.whisper_timeout_seconds <= 0:
+            raise ValueError('Limites audio Whisper invalides.')
         if self.classifier == 'groq':
             if (
                 not self.allow_cloud

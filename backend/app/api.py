@@ -1,6 +1,8 @@
 """FastAPI routes and translation of session errors to public, redacted responses."""
 
-from fastapi import APIRouter, FastAPI, Request, Response
+from typing import Annotated
+
+from fastapi import APIRouter, FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -15,14 +17,23 @@ from .models import (
     DeclaredGesture,
     GestureInput,
     Health,
+    Language,
     LocationInput,
     LocationView,
     Readiness,
     SessionView,
     StartSession,
+    TranscriptionResult,
     Turn,
 )
 from .sessions import SessionCode, SessionError, SessionService
+from .transcribe import (
+    FixtureTranscriber,
+    TranscribeCode,
+    TranscribeError,
+    Transcriber,
+    transcribe_upload,
+)
 
 ERRORS: dict[SessionCode, tuple[int, str]] = {
     'language_unavailable': (422, 'Langue indisponible pour cette simulation.'),
@@ -33,12 +44,27 @@ ERRORS: dict[SessionCode, tuple[int, str]] = {
     'turn_in_progress': (409, 'Une réponse est déjà en cours de traitement.'),
 }
 
+TRANSCRIBE_ERRORS: dict[TranscribeCode, tuple[int, str]] = {
+    'unsupported_audio_format': (415, 'Format audio non pris en charge.'),
+    'audio_too_large': (413, 'Fichier audio trop volumineux.'),
+    'empty_audio': (422, 'Enregistrement audio vide ou aucune parole détectée.'),
+    'invalid_audio': (422, 'Enregistrement audio illisible ou corrompu.'),
+    'transcriber_timeout': (504, 'Délai de transcription dépassé.'),
+    'transcriber_unavailable': (503, 'Service de transcription indisponible.'),
+}
+
 
 def is_api_path(path: str) -> bool:
     return path == '/api' or path.startswith('/api/')
 
 
-def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> None:
+def install_api(
+    app: FastAPI,
+    settings: Settings,
+    sessions: SessionService,
+    transcriber: Transcriber | None = None,
+) -> None:
+    transcriber = transcriber or FixtureTranscriber()
     router = APIRouter(prefix='/api', responses={500: {'model': ApiError}})
 
     @app.exception_handler(HttpError)
@@ -58,6 +84,11 @@ def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> N
     @app.exception_handler(SessionError)
     async def session_error(request: Request, exc: SessionError) -> JSONResponse:
         status, detail = ERRORS[exc.code]
+        return JSONResponse(ApiError(code=exc.code, detail=detail).model_dump(), status_code=status)
+
+    @app.exception_handler(TranscribeError)
+    async def transcribe_error(request: Request, exc: TranscribeError) -> JSONResponse:
+        status, detail = TRANSCRIBE_ERRORS[exc.code]
         return JSONResponse(ApiError(code=exc.code, detail=detail).model_dump(), status_code=status)
 
     @app.exception_handler(RequestValidationError)
@@ -140,5 +171,26 @@ def install_api(app: FastAPI, settings: Settings, sessions: SessionService) -> N
     async def delete(token: str) -> Response:
         sessions.delete(token)
         return Response(status_code=204)
+
+    @router.post(
+        '/transcribe',
+        responses={
+            413: {'model': ApiError},
+            415: {'model': ApiError},
+            422: {'model': ApiError},
+            503: {'model': ApiError},
+            504: {'model': ApiError},
+        },
+    )
+    async def transcribe(
+        file: Annotated[UploadFile, File(...)],
+        language: Annotated[Language, Form()] = 'fr',
+    ) -> TranscriptionResult:
+        return await transcribe_upload(
+            transcriber,
+            file,
+            language,
+            max_audio_bytes=settings.whisper_max_audio_bytes,
+        )
 
     app.include_router(router)

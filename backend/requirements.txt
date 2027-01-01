@@ -3,3 +3,5 @@ uvicorn==0.48.0
 httpx==0.28.1
 pydantic==2.13.5
 langgraph==1.0.8
+faster-whisper==1.2.1
+python-multipart==0.0.37

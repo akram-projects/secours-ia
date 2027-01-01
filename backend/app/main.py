@@ -18,6 +18,7 @@ from .http_client import HttpAdapter
 from .models import ApiError, Language
 from .protocol import JsonRepository, Protocol, QdrantRepository, Repository, load_protocols
 from .sessions import SessionService
+from .transcribe import FasterWhisperTranscriber, FixtureTranscriber, Transcriber
 from .workflow import Workflow
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ def create_app(
     classifier: Classifier | None = None,
     repository: Repository | None = None,
     language_classifiers: Mapping[Language, Classifier] | None = None,
+    transcriber: Transcriber | None = None,
 ) -> FastAPI:
     settings = settings or Settings.env()
     settings.validate()
@@ -44,6 +46,12 @@ def create_app(
     if classifier is None:
         classifier = (
             FixtureClassifier() if settings.classifier == 'fixture' else RemoteClassifier(settings)
+        )
+    if transcriber is None:
+        transcriber = (
+            FixtureTranscriber()
+            if settings.transcriber == 'fixture'
+            else FasterWhisperTranscriber(settings)
         )
 
     def build(p: Protocol) -> Repository:
@@ -91,7 +99,7 @@ def create_app(
         response.headers['X-Frame-Options'] = 'DENY'
         return response
 
-    install_api(app, settings, sessions)
+    install_api(app, settings, sessions, transcriber)
     web = ROOT.parent / 'frontend' / 'public'
     if not web.is_dir():
         web = ROOT / 'web'

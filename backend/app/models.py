@@ -231,6 +231,17 @@ class Bilan(BaseModel):
     care_status: BilanCareStatus
 
 
+class TranscriptionResult(BaseModel):
+    """Transcript returned without interpretation or medical decision."""
+
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    text: str
+    language: Language
+    latency_ms: float
+    audio_duration_ms: float | None = None
+    clinical_ready: Literal[False] = False
+
+
 class ApiError(BaseModel):
     code: str
     detail: str
