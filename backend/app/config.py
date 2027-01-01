@@ -23,6 +23,9 @@ class Settings:
     groq_model: str = 'openai/gpt-oss-20b'
     allow_cloud: bool = False
     session_db_path: str = ':memory:'
+    rate_limit_per_minute: int = 0
+    session_create_limit_per_minute: int = 0
+    trust_proxy_headers: bool = False
     transcriber: str = 'fixture'
     whisper_model: str = 'small'
     whisper_device: str = 'cpu'
@@ -44,6 +47,11 @@ class Settings:
             groq_model=os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'),
             allow_cloud=os.getenv('ALLOW_SYNTHETIC_CLOUD', '') == '1',
             session_db_path=os.getenv('SESSION_DB_PATH', str(ROOT / 'data' / 'sessions.db')),
+            rate_limit_per_minute=int(os.getenv('RATE_LIMIT_PER_MINUTE', '0')),
+            session_create_limit_per_minute=int(
+                os.getenv('SESSION_CREATE_LIMIT_PER_MINUTE', '0')
+            ),
+            trust_proxy_headers=os.getenv('TRUST_PROXY_HEADERS', '') == '1',
             transcriber=os.getenv('TRANSCRIBER', 'fixture'),
             whisper_model=os.getenv('WHISPER_MODEL', 'small'),
             whisper_device=os.getenv('WHISPER_DEVICE', 'cpu'),
@@ -58,6 +66,8 @@ class Settings:
             raise ValueError('Sprint 1 limité à la simulation.')
         if not self.session_db_path.strip():
             raise ValueError('Chemin SQLite des sessions requis.')
+        if self.rate_limit_per_minute < 0 or self.session_create_limit_per_minute < 0:
+            raise ValueError('Limites de débit invalides.')
         if (
             self.classifier not in ('fixture', 'groq')
             or self.graph not in ('python', 'langgraph')

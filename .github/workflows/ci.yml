@@ -68,3 +68,42 @@ jobs:
         run: npm test
       - name: Construire le frontend
         run: npm run build
+
+  https:
+    name: Déploiement HTTPS isolé
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Vérifier Nginx, FastAPI et Qdrant avec des données fictives
+        run: |
+          set -euo pipefail
+          python -m pip install httpx==0.28.1
+          work=$(mktemp -d)
+          git archive HEAD -- Dockerfile .dockerignore compose.yaml nginx frontend \
+            backend/app backend/requirements.txt 'backend/data/protocol*.json' scripts | tar -x -C "$work"
+          cd "$work"
+          export COMPOSE_PROJECT_NAME="secours-https-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export QDRANT_READ_KEY=$(openssl rand -hex 32)
+          export QDRANT_WRITE_KEY=$(openssl rand -hex 32)
+          export CLASSIFIER=fixture TRANSCRIBER=fixture ALLOW_SYNTHETIC_CLOUD=0
+          export BIND_ADDRESS=127.0.0.1 HTTP_PORT=18080 HTTPS_PORT=18443
+          trap 'docker compose --profile tools down -v' EXIT
+          ./scripts/generate_tls_cert.sh
+          docker compose --profile tools build
+          docker compose up -d qdrant api nginx
+          for attempt in {1..30}; do
+            if docker compose exec -T api python -c \
+              'import socket; socket.create_connection(("qdrant", 6333), 1).close()' 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          docker compose --profile tools run --rm seed
+          docker compose exec -T nginx nginx -t
+          python scripts/check_https.py

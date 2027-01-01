@@ -5,6 +5,7 @@
 .venv
 .pytest_cache
 playwright-report/
+nginx/certs/
 backend/data/whisper/
 *.db
 *.db-wal
