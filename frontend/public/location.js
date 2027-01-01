@@ -74,7 +74,7 @@ export async function confirmLocation(input, saveLocation, getLocation) {
   }
 }
 
-export function LocationForm({open, closed, restored, getLocation, saveLocation, onRead, saving, onWriting}) {
+export function LocationForm({open, closed, restored, getLocation, saveLocation, onRead, saving, onWriting, t}) {
   const h = React.createElement;
   const [saved, setSaved] = React.useState(null);
   const [draft, setDraft] = React.useState(null);
@@ -132,7 +132,7 @@ export function LocationForm({open, closed, restored, getLocation, saveLocation,
       setDraft({...fields, gps});
     }, message => {
       setLocating(false);
-      setError(message + ' Vous pouvez saisir une adresse ou un repère.');
+      setError([message, 'Vous pouvez saisir une adresse ou un repère.']);
     });
   }
 
@@ -160,41 +160,41 @@ export function LocationForm({open, closed, restored, getLocation, saveLocation,
 
   function field(name, label) {
     return h('label', null, label,
-      h('input', {type: 'text', value: fields[name], maxLength: 300, autoComplete: 'off', spellCheck: false,
+      h('input', {type: 'text', dir: 'auto', value: fields[name], maxLength: 300, autoComplete: 'off', spellCheck: false,
         onChange: event => edit({...fields, [name]: event.target.value})}));
   }
 
   if (!open) return null;
   const editing = !closed && (!saved?.confirmed || draft);
   return h(React.Fragment, null,
-    loading && h('p', {role: 'status'}, 'Vérification du lieu…'),
+    loading && h('p', {role: 'status'}, t.checking),
     readError && h('div', {className: 'tools'},
-      h('p', {role: 'alert'}, 'Lieu enregistré indisponible.'),
-      h('button', {onClick: () => setRetry(retry + 1)}, 'Relire le lieu')),
+      h('p', {role: 'alert'}, t.placeError),
+      h('button', {onClick: () => setRetry(retry + 1)}, t.reread)),
     saved?.confirmed && h('div', {className: 'place', role: 'status'},
-      h('strong', null, 'Dernier lieu confirmé'),
-      locationLines(saved).map(line => h('p', {key: line}, line))),
-    closed && !saved?.confirmed && !loading && !readError && h('p', null, 'Lieu inconnu'),
+      h('strong', null, t.lastPlace),
+      locationLines(saved, t).map(line => h('p', {key: line}, line))),
+    closed && !saved?.confirmed && !loading && !readError && h('p', null, t.unknownPlace),
     !closed && !editing && h('div', {className: 'tools'},
-      h('button', {onClick: () => edit(fields)}, 'Modifier le lieu')),
+      h('button', {onClick: () => edit(fields)}, t.editPlace)),
     editing && h('fieldset', {disabled: saving},
-      h('legend', null, 'Lieu à confirmer'),
-      h('p', {className: 'notice'}, 'Facultatif. Le GPS indique votre position réelle. Pour la démo, utilisez un repère fictif.'),
+      h('legend', null, t.draftPlace),
+      h('p', {className: 'notice'}, t.gpsHint),
       h('div', {className: 'tools'},
-        locating ? h('button', {onClick: () => edit(draft)}, 'Annuler la recherche GPS') :
-          h('button', {onClick: requestGPS}, 'Obtenir ma position GPS'),
-        fields.gps && h('button', {onClick: () => edit({...fields, gps: null})}, 'Retirer le GPS')),
+        locating ? h('button', {onClick: () => edit(draft)}, t.cancelGps) :
+          h('button', {onClick: requestGPS}, t.gps),
+        fields.gps && h('button', {onClick: () => edit({...fields, gps: null})}, t.removeGps)),
       h('div', {role: 'status'},
-        locating && h('p', null, 'Recherche de la position…'),
-        fields.gps && locationLines({...fields.gps, confirmed: true}).map(line => h('p', {key: line}, line))),
-      field('address', 'Adresse'),
-      field('landmark', 'Repère'),
+        locating && h('p', null, t.locating),
+        fields.gps && locationLines({...fields.gps, confirmed: true}, t).map(line => h('p', {key: line}, line))),
+      field('address', t.address),
+      field('landmark', t.landmark),
       h('p', {className: 'notice'}, saved?.confirmed || readError
-        ? 'La confirmation remplace le lieu enregistré par les informations ci-dessus.'
-        : 'Seul le lieu confirmé sera enregistré dans cette session.'),
-      error && h('p', {className: 'error', role: 'alert'}, error),
+        ? t.replacePlace
+        : t.onlyConfirmed),
+      error && h('p', {className: 'error', role: 'alert'}, [error].flat().map(t.translate).join(' ')),
       h('div', {className: 'tools'},
         h('button', {className: 'primary', disabled: !input || loading, onClick: confirm},
-          saving ? 'Enregistrement…' : 'Confirmer le lieu'),
-        draft && h('button', {onClick: () => edit(null)}, 'Annuler'))));
+          saving ? t.saving : t.savePlace),
+        draft && h('button', {onClick: () => edit(null)}, t.cancel))));
 }
