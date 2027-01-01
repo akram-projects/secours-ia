@@ -192,7 +192,9 @@ export function createSession(render) {
       if (!active()) return;
       markIntent(null);
       const clear = synced || view.paused || view.error || action === 'change' || action === 'resume';
-      const replies = clear ? [] : [...state.replies, {action, text}].slice(-8);
+      const reply = {action, text};
+      if (['yes', 'no', 'confirm'].includes(action)) reply.observation = view.observations?.at(-1);
+      const replies = clear ? [] : [...state.replies, reply].slice(-8);
       update({...state, view, synced, replies, busy: null});
     } catch (error) {
       if (active()) fail(error);

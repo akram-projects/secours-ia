@@ -114,20 +114,18 @@ export function VoiceStatus({voice, t}) {
     capturing && h('button', {type: 'button', onClick: cancel}, t.cancelMic));
 }
 
-export function VoiceControls({voice, t, draft}) {
+export function VoiceControls({voice, t, intake}) {
   const h = React.createElement;
-  const {status, enabled, start, capturing, read, source, hasRecordings, mode} = voice;
-  const playing = status === 'playing';
-  const available = enabled || hasRecordings;
+  const {status, enabled, read, source, hasRecordings, mode} = voice;
   const hint = mode.microphoneDenied.current ? t.manualMic : t.voiceHint;
   return h('div', {className: 'voice'},
     h('div', {className: 'tools'},
-      h('button', {type: 'button', disabled: !available, 'aria-pressed': mode.active,
-        'aria-describedby': 'voice-hint', onClick: mode.toggle}, mode.active ? t.voiceOff : t.voiceOn),
-      source && !playing && h('button', {type: 'button', onClick: read}, t.replay),
-      !capturing && h('button', {type: 'button', disabled: !enabled || draft, onClick: start,
-        'aria-describedby': 'voice-hint'}, t.mic)),
+      source && status !== 'playing' && h('button', {type: 'button', onClick: read}, t.replay),
+      (enabled || hasRecordings) && h('button', {type: 'button', className: 'auto-voice',
+        'aria-pressed': mode.active, 'aria-describedby': 'voice-hint', onClick: mode.toggle},
+        h('span', {className: 'switch', 'aria-hidden': true}), enabled ? t.voiceOn : t.playbackOnly)),
     h('small', {id: 'voice-hint'},
-      enabled ? hint + ' ' + t.micPrivacy : t.pendingService,
+      enabled ? h(React.Fragment, null, hint, ' ', h('span', {id: 'mic-privacy'}, t.micPrivacy))
+        : intake && hasRecordings && mode.active ? t.playbackHint : t.pendingService,
       !hasRecordings && ' ' + t.waitingAudio));
 }

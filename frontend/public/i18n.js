@@ -37,6 +37,13 @@ export function answerLabel(record, action, t) {
   return t[label || action];
 }
 
+// Conserver la réponse brute si la question manque ou si son sens n'a pas
+// été vérifié pour la version enregistrée dans le bilan.
+export function observationLabel(observation, t) {
+  if (!observation.question || observation.protocol_version !== '0.2.1-demo') return t[observation.answer];
+  return answerLabel(observation, observation.answer, t);
+}
+
 const labels = {
   language: ['Langue de l’interface', 'لغة الواجهة', 'اللغة ديال الواجهة'],
   conversation: ['Conversation', 'المحادثة', 'المحادثة'],
@@ -80,7 +87,7 @@ const labels = {
   normalBreathing: ['Elle respire normalement', 'يتنفس بشكل طبيعي', 'كيتنفس عادي'],
   yes: ['Oui', 'نعم', 'إيه'],
   no: ['Non', 'لا', 'لا'],
-  unknown: ['Je ne sais pas', 'لا أعرف', 'ما عرفت'],
+  unknown: ['Je ne sais pas', 'لا أعرف', 'ما عرفتش'],
   next: ['Suite', 'التالي', 'كمّل'],
   confirm: ['Confirmer', 'تأكيد', 'أكّد'],
   reject: ['Corriger', 'تصحيح', 'صحّح'],
@@ -103,7 +110,7 @@ const labels = {
   send: ['Envoyer', 'إرسال', 'صيفط'],
   cloud: ['Vos messages sont envoyés à Groq.', 'تُرسل رسائلك إلى Groq.', 'الرسائل ديالك كيتصيفطو لـ Groq.'],
   privacy: ['Ne saisissez aucune donnée personnelle.', 'لا تدخل أي بيانات شخصية.', 'ما تدخل حتى معلومة شخصية.'],
-  example: ['Essayer un exemple', 'تجربة مثال', 'جرّب مثال'],
+  example: ['3 exemples de simulation', '٣ أمثلة للمحاكاة', '٣ أمثلة للتجربة'],
   history: ['Réponses précédentes', 'الإجابات السابقة', 'الأجوبة اللي فاتت'],
   retry: ['Réessayer', 'إعادة المحاولة', 'عاود جرّب'],
   connecting: ['Connexion…', 'جارٍ الاتصال…', 'كنتّاصلو…'],
@@ -165,10 +172,11 @@ const labels = {
   manual: ['Copie automatique indisponible. Sélectionnez le texte et copiez-le manuellement.', 'تعذّر النسخ التلقائي. حدد النص وانسخه يدوياً.', 'النسخ التلقائي ما خدمش. اختار النص ونسخو بيدك.'],
   copyText: ['Texte du bilan à copier', 'نص التقرير للنسخ', 'نص التقرير باش تنسخو'],
 
-  mic: ['Dicter une réponse', 'إملاء إجابة', 'جاوب بالصوت'],
-  voiceOn: ['Activer le mode vocal', 'تفعيل الوضع الصوتي', 'شعّل الوضع الصوتي'],
-  voiceOff: ['Désactiver le mode vocal', 'إيقاف الوضع الصوتي', 'طفي الوضع الصوتي'],
-  voiceHint: ['En mode vocal, le micro s’active pour la description et après la lecture des questions.', 'في الوضع الصوتي يعمل الميكروفون لوصف الحالة وبعد قراءة الأسئلة.', 'فالوضع الصوتي الميكروفون كيخدم لوصف الحالة ومن بعد ما يتقرا السؤال.'],
+  mic: ['Dicter', 'إملاء', 'جاوب بالصوت'],
+  voiceOn: ['Mode vocal automatique', 'الوضع الصوتي التلقائي', 'الصوت الأوتوماتيكي'],
+  voiceHint: ['Avec ce mode, le micro s’ouvre au début et après chaque question lue.', 'عند تفعيل هذا الوضع، يعمل الميكروفون في البداية وبعد قراءة كل سؤال.', 'إلا شعلتي هاد الوضع، الميكرو كيخدم فالأول ومن بعد ما يتقرا كل سؤال.'],
+  playbackOnly: ['Lecture automatique', 'القراءة التلقائية', 'القراية الأوتوماتيكية'],
+  playbackHint: ['Dictée indisponible. Les fiches seront lues à partir du premier envoi.', 'الإملاء غير متاح. ستُقرأ البطاقات بعد إرسال الرسالة الأولى.', 'التسجيل ما متوفرش. البطاقات غادي يتقراو من بعد ما تصيفط أول رسالة.'],
   manualMic: ['Après un refus, utilisez le bouton de dictée pour réessayer.', 'بعد رفض الإذن، استخدم زر الإملاء للمحاولة مجدداً.', 'إلا رفضتي الإذن، استعمل زر التسجيل باش تعاود تجرّب.'],
   playing: ['Lecture de la fiche…', 'جارٍ تشغيل صوت البطاقة…', 'كنقراو البطاقة…'],
   stopPlaying: ['Arrêter la lecture', 'إيقاف القراءة', 'حبس القراية'],
@@ -181,7 +189,7 @@ const labels = {
   recording: ['Enregistrement en cours…', 'جارٍ التسجيل…', 'كنسجلو الصوت…'],
   transcribing: ['Transcription en cours…', 'جارٍ تحويل الصوت إلى نص…', 'كنحوّلو الصوت لنص…'],
   review: ['Vérifiez et corrigez le texte avant de l’envoyer.', 'راجع النص وصححه قبل إرساله.', 'راجع النص وصححو قبل ما تصيفطو.'],
-  micPrivacy: ['Le son est envoyé au serveur pour transcription. Utilisez uniquement des données fictives.', 'يُرسل الصوت إلى الخادم لتحويله إلى نص. استخدم بيانات وهمية فقط.', 'الصوت كيتصيفط للسيرفر باش يتحوّل لنص. استعمل غير معلومات خيالية.'],
+  micPrivacy: ['Le son est envoyé au serveur pour transcription. Dictez uniquement des données fictives.', 'يُرسل الصوت إلى الخادم لتحويله إلى نص. استخدم بيانات وهمية فقط.', 'الصوت كيتصيفط للسيرفر باش يتحوّل لنص. استعمل غير معلومات خيالية.'],
   pendingService: ['Transcription indisponible. Vous pouvez écrire votre réponse.', 'تحويل الصوت إلى نص غير متاح. يمكنك كتابة إجابتك.', 'تحويل الصوت لنص ما متوفرش. تقدر تكتب جوابك.'],
   denied: ['Accès au microphone refusé. Écrivez votre réponse.', 'رُفض إذن الميكروفون. اكتب إجابتك.', 'ما تسمحش للميكروفون. كتب جوابك.'],
   micError: ['Microphone indisponible. Écrivez votre réponse.', 'الميكروفون غير متاح. اكتب إجابتك.', 'الميكروفون ما خدامش. كتب جوابك.'],

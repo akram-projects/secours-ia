@@ -1,4 +1,4 @@
-import {ui} from './i18n.js';
+import {observationLabel, ui} from './i18n.js';
 
 export function locationLines(location, t = ui()) {
   if (!location?.confirmed) return [t.unknownPlace];
@@ -19,9 +19,9 @@ export function bilanSections(bilan, t = ui()) {
   const date = seconds => new Date(seconds * 1000).toLocaleString(t.languageCode === 'fr' ? 'fr-FR' : 'ar-MA');
   const {session_status, revision, generated_at, clinical_ready, disclaimer,
     incident, care_status, confirmed_observations, declared_actions} = bilan;
-  const observations = confirmed_observations.map(({emergency, question, answer}, i) =>
-    (i + 1) + '. ' + t[emergency] + ' · ' + (question || t.questionMissing) +
-    ' — ' + t.witness + ' : ' + t[answer]);
+  const observations = confirmed_observations.map((entry, i) =>
+    (i + 1) + '. ' + t[entry.emergency] + ' · ' + (entry.question || t.questionMissing) +
+    ' — ' + t.witness + ' : ' + observationLabel(entry, t));
   const gestures = declared_actions.status === 'none_declared' ? [t.noActions] :
     declared_actions.items.map(({emergency, text, declared_at}) =>
       date(declared_at) + ' · ' + t[emergency] + ' — ' + text);

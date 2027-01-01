@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {examples, languages, ui} from '../public/i18n.js';
+import {examples, languages, observationLabel, ui} from '../public/i18n.js';
 import {bilanSections, bilanText} from '../public/bilan.js';
 
 test('libellés complets et messages fixes dans les trois langues', () => {
@@ -55,8 +55,9 @@ test('exemples dans la langue du parcours et réponses dans celle de l’interfa
       Fragment: Symbol('Fragment'),
       createElement: (type, props, ...children) => ({type, props: {...(props || {}), children}}),
     };
-    const {Responses} = await import('../public/components.js');
-    const renderResponses = ({view, t, initialText = ''}) => {
+    const {Responses, Recent} = await import('../public/components.js');
+    const {VoiceControls} = await import('../public/voice.js');
+    const renderResponses = ({view, t, initialText = '', transcription = false}) => {
       const states = [initialText, ''];
       let stateIndex = 0;
       const updates = [];
@@ -72,13 +73,13 @@ test('exemples dans la langue du parcours et réponses dans celle de l’interfa
       globalThis.React.useLayoutEffect = () => {};
       globalThis.React.useMemo = factory => factory();
       const tree = Responses({
-        view, health: {classifier: 'fixture', transcription: false},
+        view, health: {classifier: 'fixture', transcription},
         mode: {active: false, microphoneDenied: {current: false}},
         send: action => sent.push(action), t,
       });
       const buttons = findElements(tree, el => el.type === 'button' && el.props.className === 'example');
       const choices = findElements(tree, el => el.type === 'button' && view.options.includes(el.props.key));
-      return {buttons, updates, choices, sent, get focused() { return focused; }};
+      return {tree, buttons, updates, choices, sent, get focused() { return focused; }};
     };
 
     const cases = [
@@ -88,6 +89,32 @@ test('exemples dans la langue du parcours et réponses dans celle de l’interfa
       [{node: 'intake', options: ['message']}, ui('ary'), examples.fr],
     ];
     for (const [view, t, expected] of cases) {
+      const {tree} = renderResponses({view, t, transcription: true});
+      const [composer, voice, examplesPanel] = findElements(tree, el =>
+        el.type === VoiceControls || ['composer', 'examples'].includes(el.props.className));
+      assert.equal(examplesPanel.type, 'details');
+      assert.ok(!examplesPanel.props.open);
+      assert.equal(examplesPanel.props.children[0].type, 'summary');
+      const [mic] = findElements(composer, el => el.type === 'button');
+      assert.equal(mic.props.type, 'button');
+      assert.ok(mic.props.children.includes(t.mic));
+      const [toggle] = findElements(VoiceControls(voice.props), el => el.type === 'button');
+      assert.equal(toggle.props['aria-pressed'], false);
+      assert.ok(toggle.props.children.includes(t.voiceOn));
+      const playback = renderResponses({view, t});
+      const [controls] = findElements(playback.tree, el => el.type === VoiceControls);
+      const [play] = findElements(VoiceControls(controls.props), el => el.type === 'button');
+      assert.ok(play.props.children.includes(t.playbackOnly));
+      assert.equal(findElements(playback.tree, el => el.props.className === 'dictate').length, 0);
+      controls.props.voice.mode.active = true;
+      const [hint] = findElements(VoiceControls(controls.props), el => el.props.id === 'voice-hint');
+      assert.ok(hint.props.children.includes(t.playbackHint));
+      const draft = renderResponses({view, t, initialText: 'Test', transcription: true});
+      const [send] = findElements(draft.tree, el => el.type === 'button');
+      assert.equal(send.props.type, 'submit');
+      assert.equal(send.props.disabled, false);
+      assert.equal(draft.buttons.length, 0);
+
       assert.deepEqual(Object.keys(expected), ['bleeding', 'cardiac_arrest', 'choking']);
       for (const [incident, description] of Object.entries(expected)) {
         const result = renderResponses({view, t});
@@ -116,6 +143,9 @@ test('exemples dans la langue du parcours et réponses dans celle de l’interfa
         for (const choice of choices) choice.props.onClick();
         assert.deepEqual(sent, options);
         for (const [pending, label] of Object.entries({yes, no})) {
+          const observation = {...record, protocol_version: '0.2.1-demo', question: 'Test', answer: pending};
+          const history = Recent({t, replies: [{action: 'message', text: 'Exercice'}, {action: 'confirm', observation}]});
+          assert.equal(findElements(history, el => el.type === 'li').at(-1).props.children[0], label);
           const view = {record, pending, options: ['confirm', 'reject']};
           const result = renderResponses({view, t});
           assert.deepEqual(result.choices.map(btn => btn.props.children[0]), [t.confirm + ' « ' + label + ' »', t.reject]);
@@ -155,6 +185,10 @@ test('les trois observations mènent aux destinations prévues dans les neuf var
     ]) {
       const book = books.find(b => b.id === protocol_id && b.language === language);
       const record = {protocol_id, node_id};
+      for (const answer of ['yes', 'no']) {
+        const observation = {...record, protocol_version: book.version, question: book.nodes[node_id].text, answer};
+        assert.equal(observationLabel(observation, t), answerLabel(record, answer, t));
+      }
       const destinations = ['yes', 'no', 'unknown'].map(action =>
         [answerLabel(record, action, t), book.nodes[node_id][action]]);
       assert.deepEqual(destinations, [[positive, next], [negative, 'refer'], [t.unknown, node_id]]);

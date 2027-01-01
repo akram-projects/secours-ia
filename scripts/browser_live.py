@@ -150,6 +150,8 @@ def exercise(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     expect(message).to_be_in_viewport()
     page.screenshot(path=str(REPORT / 'ui-start.png'), full_page=True)
+    expect(button('Hémorragie')).to_be_hidden()
+    page.locator('.examples summary').click()
     button('Hémorragie').click()
     expect(message).to_have_value(DESCRIPTION)
     message.press('Enter')
@@ -531,18 +533,18 @@ def exercise_voice(page):
         expect(page.locator('html')).to_have_attribute('dir', 'ltr' if code == 'fr' else 'rtl')
         expect(page.locator('.composer textarea')).to_have_value('Exercice')
     message.fill('')
-    button('Dicter une réponse').click()
+    button('Dicter').click()
     expect(page.get_by_text('Accès au microphone refusé.', exact=False)).to_be_visible()
     expect(message).to_be_enabled()
     page.evaluate('window.deny = false')
-    button('Dicter une réponse').click()
+    button('Dicter').click()
     button('Arrêter et transcrire').click()
     expect(message).to_have_value('Description à corriger')
     assert page.evaluate("spoken === 'fr' && !tracks && !turns")
     message.fill(DESCRIPTION)
     button('Envoyer').click()
     expect(page.locator('.instruction')).to_be_visible()
-    button('Dicter une réponse').click()
+    button('Dicter').click()
     button(CALL).click()
     expect(button(RESUME)).to_be_enabled()
     assert page.evaluate('!tracks && dials.length === 1')
@@ -561,7 +563,7 @@ def exercise_voice(page):
     message.fill(DESCRIPTION)
     button('Envoyer').click()
     expect(page.locator('.instruction')).to_be_visible()
-    button('Activer le mode vocal').click()
+    button('Mode vocal automatique').click()
     page.wait_for_function('src => players[0]?.src === src', arg=folder + '/scene.mp3')
     button('Oui').click()
     page.wait_for_function('src => players[1]?.src === src', arg=folder + '/adult.mp3')
@@ -577,7 +579,7 @@ def exercise_voice(page):
     page.evaluate('players[2].finish()')
     assert page.evaluate('!tracks && !players[2].playing && dials.length === 1')
     button(RESUME).click()
-    expect(button('Activer le mode vocal')).to_be_enabled()
+    expect(button('Mode vocal automatique')).to_be_enabled()
     assert page.evaluate('!tracks')
 
     button('Nouvelle session').click()
@@ -591,8 +593,8 @@ def exercise_examples(page):
     field = page.locator('.composer textarea')
     for code, mic, stop, sample in [
         ('ary', 'جاوب بالصوت', 'حبس وحوّل الكلام لنص', 'واحد راشد كينزف بزاف'),
-        ('ar', 'إملاء إجابة', 'إيقاف وتحويل إلى نص', 'نزيف شديد عند شخص بالغ'),
-        ('fr', 'Dicter une réponse', 'Arrêter et transcrire', DESCRIPTION),
+        ('ar', 'إملاء', 'إيقاف وتحويل إلى نص', 'نزيف شديد عند شخص بالغ'),
+        ('fr', 'Dicter', 'Arrêter et transcrire', DESCRIPTION),
     ]:
         page.get_by_role('combobox').select_option(code)
         expect(page.locator('html')).to_have_attribute('dir', 'ltr' if code == 'fr' else 'rtl')
@@ -601,6 +603,8 @@ def exercise_examples(page):
         for index, incident in enumerate(['bleeding', 'cardiac_arrest', 'choking']):
             page.set_viewport_size({'width': 320, 'height': 740})
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            expect(page.locator('.composer .dictate')).to_be_in_viewport()
+            expect(page.locator('.example').first).to_be_hidden()
             before = page.evaluate('turns')
             if index == 0:
                 page.get_by_role('button', name=mic, exact=True).click()
@@ -608,8 +612,13 @@ def exercise_examples(page):
                 page.evaluate('window.deferUpload = true; window.finishUpload = null')
                 page.get_by_role('button', name=stop, exact=True).click()
                 page.wait_for_function("typeof finishUpload === 'function'")
+            page.locator('.examples summary').click()
+            expect(page.locator('.example')).to_have_count(3)
             page.locator('.example').nth(index).click()
             expect(field).to_be_editable()
+            expect(field).to_be_focused()
+            expect(page.locator('.composer .dictate')).to_have_count(0)
+            expect(page.locator('.composer [type=submit]')).to_be_enabled()
             expect(page.locator('.example')).to_have_count(0)
             if index == 0:
                 page.evaluate('window.deferUpload = false; window.finishUpload()')
@@ -648,10 +657,16 @@ def exercise_examples(page):
                         field.fill('')
                 label = {'fr': 'Elle ne réagit pas', 'ar': 'لا يستجيب', 'ary': 'ما كيردش'}[code]
                 expect(page.locator('.actions .direct').first).to_have_text(label)
-                field.fill({'fr': 'oui', 'ar': 'نعم', 'ary': 'واخا'}[code])
+                field.fill(label)
                 page.locator('.composer button').click()
                 expect(page.locator('.actions .primary')).to_contain_text(label)
                 assert page.evaluate('!tracks && !players.at(-1).playing')
+                page.locator('.actions .primary').click()
+                page.wait_for_function("players.at(-1)?.src?.endsWith('/breathing.mp3')")
+                page.locator('.recent summary').click()
+                expect(page.locator('.recent li').last).to_have_text(label)
+                page.locator('button[aria-controls=report]').click()
+                expect(page.locator('.bilan')).to_contain_text(label)
             count = page.evaluate('creations')
             page.locator('.reset').click()
             page.locator('dialog .primary').click()

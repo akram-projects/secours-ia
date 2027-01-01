@@ -106,7 +106,30 @@ main { margin-top: .6rem; }
 .voice { color: var(--muted); font-size: .925rem; }
 .voice .tools { margin-bottom: .25rem; }
 .voice .tools button { flex: 1 1 auto; }
-.voice .tools button[aria-pressed="true"] { background: var(--wash); border-color: var(--teal); }
+.voice .tools .auto-voice { justify-content: space-between; border-color: var(--line); color: var(--ink); }
+.voice .auto-voice[aria-pressed="true"] { background: var(--wash); border-color: var(--teal); }
+.switch {
+  order: 1;
+  flex: none;
+  width: 2.25rem;
+  padding: .2rem;
+  background: var(--muted);
+  border-radius: 2rem;
+}
+.switch::before {
+  content: '';
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: white;
+}
+[aria-pressed="true"] .switch { background: var(--teal); }
+[aria-pressed="true"] .switch::before { margin-inline-start: auto; }
+@media (forced-colors: active) {
+  .switch { border: 1px solid ButtonText; }
+  .switch::before { background: ButtonText; }
+}
 .voice-status { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .voice-status p:empty { position: absolute; }
 .voice-status p:not(:empty) {
@@ -195,21 +218,22 @@ textarea {
   padding: 11px .4rem;
 }
 textarea::placeholder { color: #62747d; opacity: 1; }
-.composer button { flex: none; width: 46px; padding-inline: 0; }
-.composer button span { display: none; }
-.examples {
+.composer button { flex: none; gap: .35rem; padding-inline: .7rem; font-size: .925rem; }
+.dictate { color: var(--teal); background: var(--wash); border-color: #87b9b0; }
+.examples { margin-top: .8rem; border-top: 1px solid var(--line); }
+.examples summary {
   display: flex;
-  flex-wrap: wrap;
-  gap: .4rem;
-  min-width: 0;
-  border: 0;
-  padding: 0;
-  margin: .85rem 0;
-  font-size: .9rem;
+  align-items: center;
+  min-height: 46px;
+  gap: .6rem;
+  color: var(--teal);
+  font-weight: 600;
+  list-style: none;
 }
-.examples legend { color: var(--muted); padding: 0 0 .4rem; }
-.examples svg { vertical-align: middle; margin-inline-end: .4rem; }
-.example { flex: 1 1 auto; padding-inline: .6rem; background: var(--wash); color: var(--teal); }
+.examples summary::-webkit-details-marker { display: none; }
+.examples summary svg:last-child { margin-inline-start: auto; }
+.examples[open] summary svg:last-child { transform: rotate(180deg); }
+.example { width: 100%; margin-top: .35rem; background: var(--wash); color: var(--teal); }
 .recent { margin-top: 1.25rem; border-top: 1px solid var(--line); }
 .handover { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; font-size: .9rem; }
 .handover:focus { outline: 2px solid var(--teal); outline-offset: .35rem; }
@@ -285,11 +309,11 @@ footer details p { margin-bottom: .5rem; }
   .instruction { font-size: 1.375rem; }
   .actions { margin-top: .85rem; gap: .45rem; }
   .actions button { padding-inline: .55rem; }
+  .composer button[type="submit"] svg { display: none; }
   form { margin-top: 1rem; }
   .voice, .voice-status button { font-size: .9rem; }
   .voice .tools { gap: .4rem; }
   .voice .tools button { padding-inline: .55rem; }
-  .voice .tools button[aria-pressed="false"] { border-color: var(--line); color: var(--muted); }
   .voice small { font-size: .8rem; }
   .resource h2 button { padding: .8rem; }
 }
@@ -298,6 +322,7 @@ footer details p { margin-bottom: .5rem; }
   .brand img { width: 1.5rem; }
   .toolbar .call { font-size: .8rem; gap: .3rem; padding-inline: .5rem; }
   .interrupts button { padding-inline: .35rem; }
+  .composer button { padding-inline: .5rem; }
 }
 @media (min-width: 38rem) {
   :root { scroll-padding-top: 10rem; }
@@ -310,8 +335,7 @@ footer details p { margin-bottom: .5rem; }
   .welcome { gap: .8rem; }
   .kit { height: clamp(6rem, 16vh, 9.5rem); }
   form { margin-top: 1.65rem; }
-  .composer button { width: auto; padding-inline: 1.2rem; }
-  .composer button span { display: inline; }
+  .composer button { padding-inline: 1.2rem; }
   textarea { padding-inline: .8rem; }
 }
 @media (min-width: 44rem) {

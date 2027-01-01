@@ -324,3 +324,24 @@ test('le relais interrompt une pause bloquée sans attendre le retour du compose
   assert.equal(session.state.view.relay, 'operator');
   assert.deepEqual(turns.map(turn => turn.action), ['pause', 'operator']);
 });
+
+test('l’historique rattache chaque réponse directe ou confirmée à la bonne observation', async () => {
+  const {mount, responses} = browser();
+  const first = {node_id: 'response', answer: 'yes'};
+  const second = {node_id: 'breathing', answer: 'no'};
+  const card = {...question, options: ['message', 'yes']};
+  responses.push({...card, session_id: 'old'},
+    {...card, revision: 2, observations: [first]},
+    {...card, revision: 3, pending: 'no', options: ['confirm'], observations: [first]},
+    {...card, revision: 4, observations: [first, second]});
+  const session = mount();
+  await session.restore();
+  await session.send('yes');
+  await session.send('message', 'Elle respire normalement');
+  await session.send('confirm');
+  const [direct, draft, confirmed] = session.state.replies;
+  assert.deepEqual(direct.observation, first);
+  assert.equal(draft.observation, undefined);
+  assert.equal(draft.text, 'Elle respire normalement');
+  assert.deepEqual(confirmed.observation, second);
+});
