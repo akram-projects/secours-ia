@@ -21,11 +21,15 @@ Si un tiers a déjà appelé, utilisez directement **Un opérateur me guide** ou
 
 Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** supprime la précédente, y compris son bilan. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
 
-## Préparation des langues du sprint 3
+## Interface et dictée · S3-01
 
-Seul le français est disponible dans la démo. Le champ `languages` de `GET /api/health` indique les langues configurées. `POST /api/sessions` accepte un corps facultatif comme `{"language":"fr"}`. Sans ce champ, les sessions nouvelles et les anciennes sessions SQLite utilisent le français. Une langue non disponible est refusée avec le statut HTTP 422.
+Le sélecteur propose le français, l’arabe standard et la darija. L’interface et le bilan changent de langue immédiatement. Le choix est conservé dans l’onglet. Les fiches, les questions d’origine, les gestes et les saisies du témoin conservent leur texte exact. Les traductions de l’interface doivent encore être relues.
 
-Pour préparer l’arabe standard (`ar`) et la darija (`ary`), le serveur vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Une langue nécessite les trois parcours et un classificateur dédié. Les tests utilisent des variantes fictives. La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. Les traductions, leur relecture et la voix restent à réaliser.
+**Langue du parcours.** La session en cours conserve sa langue. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. Pour la prochaine session, le client utilise la langue sélectionnée si elle figure dans `GET /api/health` sous `languages`, sinon le français. Il la précise dans `POST /api/sessions` via `{"language":"fr"}`, `ar` ou `ary`. La démo propose actuellement les parcours en français. S3-05 et S3-07 doivent fournir les classificateurs et les fiches correspondantes. Les tests des variantes utilisent des données fictives.
+
+**Dictée.** Lorsque le service est disponible, choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
+
+**Accord à confirmer avec S3-03.** Le bouton est désactivé tant que `GET /api/health` n’annonce pas `transcription: true`. L’adaptateur provisoire de `frontend/public/capture.js` prévoit `POST /api/transcriptions` en multipart avec `audio` (format natif du navigateur) et `language` (langue du parcours). Il attend `{"text":"…"}`. La capture est limitée à 20 secondes et l’envoi à 5 Mio. Le client ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
 
 ## Démarrer avec Docker Compose
 

@@ -3,7 +3,7 @@
 import shutil
 import sys
 
-from browser_live import ROOT, URL, exercise
+from browser_live import ROOT, URL, exercise, exercise_voice
 from fastapi.testclient import TestClient
 from playwright.sync_api import sync_playwright
 
@@ -48,6 +48,7 @@ def main():
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         exercise(page)
+        exercise_voice(page)
         assert not errors, errors
         browser.close()
         print('PASS: React and FastAPI with in-process requests.')

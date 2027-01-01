@@ -1,7 +1,9 @@
 import {priority, request, submitTurn} from './api.js';
+import {ui} from './i18n.js';
 
 const STORAGE_KEY = 'secoursia.session_id';
 const PAUSE_KEY = 'secoursia.pause';
+const LANGUAGE_KEY = 'secoursia.interface';
 const initial = {view: null, health: null, busy: 'start', error: '', replies: [], sessionKey: 0};
 
 function read(key) {
@@ -25,6 +27,7 @@ function store(key, value) {
 // y compris entre deux rendus React. Le jeton reste privé.
 export function createSession(render) {
   let state = initial;
+  let language = ui(read(LANGUAGE_KEY)).languageCode;
   let token = read(STORAGE_KEY);
   const saved = token && read(PAUSE_KEY);
   // La première version du client enregistrait simplement « 1 » pour l’appel.
@@ -35,7 +38,14 @@ export function createSession(render) {
 
   function update(next) {
     state = next;
-    render({...state, callPending: intent === 'pause', relayPending: !!intent, sessionKey, restored});
+    render({...state, language, callPending: intent === 'pause', relayPending: !!intent, sessionKey, restored});
+  }
+
+  function selectLanguage(code) {
+    // L'interface peut changer sans supprimer la session, son lieu ou son bilan.
+    language = ui(code).languageCode;
+    store(LANGUAGE_KEY, language);
+    update(state);
   }
 
   function markIntent(action) {
@@ -95,7 +105,8 @@ export function createSession(render) {
       }
       if (!active()) return;
       if (!view) {
-        const {session_id, ...created} = await request('/sessions', 'POST');
+        const selected = health.languages?.includes(language) ? language : 'fr';
+        const {session_id, ...created} = await request('/sessions', 'POST', {language: selected});
         if (!active()) return;
         token = session_id;
         store(STORAGE_KEY, token);
@@ -202,7 +213,7 @@ export function createSession(render) {
   }
 
   return {
-    connect, start: () => init(true), restore: () => init(), send, pauseForCall,
+    connect, start: () => init(true), restore: () => init(), send, pauseForCall, selectLanguage,
     getLocation: () => resource('/location'),
     saveLocation: body => resource('/location', 'PUT', body),
     getBilan: () => resource('/bilan'), declareGesture,
@@ -213,5 +224,5 @@ export function useSession() {
   const [state, setState] = React.useState(initial);
   const [session] = React.useState(() => createSession(setState));
   React.useEffect(session.connect, [session]);
-  return {...state, ...session};
+  return {...state, ...session, t: ui(state.language)};
 }
