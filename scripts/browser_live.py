@@ -20,7 +20,7 @@ CALL = 'SAMU 141 (Maroc) · Ouvrir le composeur'
 RESUME = 'Reprendre sans guidage professionnel'
 
 
-def exercise(page):
+def intercept_devices(page):
     # Neutraliser le composeur avant de charger l'application, y compris au rechargement.
     page.add_init_script("""
         window.dials = [];
@@ -39,6 +39,47 @@ def exercise(page):
             async writeText(text) { window.copied = text; },
         }});
     """)
+
+
+def exercise_dialer_outage(page):
+    intercept_devices(page)
+    page.goto(URL)
+    message = page.get_by_label('Message', exact=True)
+    expect(message).to_be_enabled()
+    # Leave both the classification and the pause unresolved.
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = (path, options) => {
+            if (path.endsWith('/turn')) {
+                window.waiting = true;
+                return new Promise(() => {});
+            }
+            return original(path, options);
+        };
+    }""")
+    message.fill(DESCRIPTION)
+    page.get_by_role('button', name='Envoyer', exact=True).click()
+    page.wait_for_function('window.waiting === true')
+    page.get_by_role('button', name=CALL).click()
+    assert page.evaluate('window.dials') == [['tel:141', False]]
+    expect(page.locator('.dialer-help')).to_be_visible(timeout=1000)
+
+    # A fresh shell with no API connection must also expose the dialer.
+    page.add_init_script("""
+        sessionStorage.clear();
+        const fetchResource = window.fetch;
+        window.fetch = (path, options) => path.startsWith('/api/')
+            ? Promise.reject(new TypeError('offline')) : fetchResource(path, options);
+    """)
+    page.reload()
+    expect(page.get_by_role('alert')).to_be_visible()
+    page.get_by_role('button', name=CALL).click()
+    assert page.evaluate('window.dials') == [['tel:141', False]]
+    expect(page.locator('.dialer-help')).to_be_visible(timeout=1000)
+
+
+def exercise(page):
+    intercept_devices(page)
     REPORT.mkdir(exist_ok=True)
     protocol = json.loads((ROOT / 'backend/data/protocol.json').read_text(encoding='utf-8'))
     current = page.locator('.current')
@@ -523,6 +564,9 @@ def main():
                 )
                 errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
+                outage = browser.new_page(viewport={'width': 390, 'height': 844})
+                exercise_dialer_outage(outage)
+                outage.close()
                 exercise(page)
                 exercise_pwa(page)
                 exercise_voice(page)

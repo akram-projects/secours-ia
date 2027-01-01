@@ -37,7 +37,7 @@ Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour
 
 ## Démarrer avec Docker Compose (Nginx + HTTPS)
 
-Installez **Docker avec Compose v2** et démarrez Docker. Compose construit l’interface React et lance **Nginx (HTTPS)**, **FastAPI + LangGraph** et **Qdrant** (sur un réseau privé interne sans exposition sur l’hôte). Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.
+Installez **Docker avec Compose v2.17 ou ultérieur** et démarrez Docker. Compose construit l’interface React et lance **Nginx (HTTPS)**, **FastAPI + LangGraph** et **Qdrant** (sur un réseau privé interne sans exposition sur l’hôte). Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.
 
 ### 1. Récupérer le projet
 
@@ -48,42 +48,48 @@ cd secours-ia
 
 ### 2. Configurer les secrets (`.env`) et le certificat TLS
 
-1. Dupliquez [`.env.example`](.env.example) sous le nom `.env` à la racine du projet. Ne publiez jamais ce fichier ; toutes les clés restent côté serveur.
-   - **Qdrant** — remplacez `QDRANT_WRITE_KEY` et `QDRANT_READ_KEY` par deux secrets aléatoires différents.
-   - **Premier essai sans Groq** — choisissez `CLASSIFIER=fixture` et `ALLOW_SYNTHETIC_CLOUD=0`. Laissez `GROQ_API_KEY` vide.
-   - **Option avec Groq** — choisissez `CLASSIFIER=groq` et `ALLOW_SYNTHETIC_CLOUD=1`, renseignez `GROQ_API_KEY` et gardez `GROQ_MODEL=openai/gpt-oss-20b`. Ce mode transmet les textes à Groq et consomme du quota.
-2. Générez un certificat HTTPS local pour `localhost` et, si vous testez depuis un smartphone sur le réseau local, ajoutez l’adresse IP de votre machine :
-   ```bash
-   ./scripts/generate_tls_cert.sh 192.168.1.50
-   ```
-   *(Avec `mkcert`, l’autorité locale `rootCA.pem` peut être installée sur le smartphone pour éviter les blocages de permissions liés aux certificats auto-signés. À défaut, le conteneur Nginx génère un certificat auto-signé de secours au démarrage si `nginx/certs/server.crt` est absent.)*
+Pour une nouvelle installation, créez un fichier local `.env` à partir de [`.env.example`](.env.example). Gardez vos paramètres existants si vous avez déjà configuré le projet. Ne publiez jamais ce fichier.
 
-### 3. Lancer les services et charger le protocole
+- Choisissez deux secrets aléatoires distincts pour `QDRANT_WRITE_KEY` et `QDRANT_READ_KEY`.
+- Le mode de démonstration par défaut utilise `CLASSIFIER=fixture` et `ALLOW_SYNTHETIC_CLOUD=0`. Laissez `GROQ_API_KEY` vide.
+- Pour un essai Groq volontaire avec des textes fictifs, choisissez `CLASSIFIER=groq`, `ALLOW_SYNTHETIC_CLOUD=1` et renseignez `GROQ_API_KEY`. Le modèle par défaut est `openai/gpt-oss-20b`. Ce mode transmet les textes à Groq et consomme du quota.
 
-Exécutez les commandes depuis la racine du dépôt. Avec Podman Compose, remplacez `docker compose` par `podman-compose` (pensez à ouvrir le port `443/tcp` dans le pare-feu local pour l’accès smartphone).
+Par défaut, seul l’ordinateur hôte peut joindre la démo (`BIND_ADDRESS=127.0.0.1`). Pour tester depuis un téléphone sur un Wi-Fi privé, indiquez l’adresse LAN de l’ordinateur dans `BIND_ADDRESS`, par exemple `192.168.1.50`. Limitez l’accès au réseau de test dans le pare-feu. Les ports par défaut sont 80 et 443. Si les ports bas sont indisponibles, choisissez par exemple `HTTP_PORT=8080` et `HTTPS_PORT=8443`.
+
+Pour un certificat reconnu, installez `mkcert` et initialisez votre autorité locale avec `mkcert -install`. Le script suivant génère le certificat et la clé dans `nginx/certs/`. Il remplace la paire existante. Omettez l’adresse pour un test limité à l’ordinateur.
+
+```bash
+./scripts/generate_tls_cert.sh 192.168.1.50
+```
+
+Sur le téléphone de test, transférez uniquement le certificat public `rootCA.pem` de votre propre autorité (dossier indiqué par `mkcert -CAROOT`) et activez sa confiance pour TLS. Ne partagez jamais `rootCA-key.pem` ni `server.key`. Retirez l’autorité du téléphone après les essais. Si l’adresse LAN change, adaptez la configuration et régénérez le certificat.
+
+Sans `mkcert`, le script utilise OpenSSL. Sans paire fournie, Nginx crée un certificat temporaire auto-signé au démarrage. Ces deux solutions demandent une configuration de confiance distincte. Pour le micro et le GPS, vérifiez que le navigateur reconnaît le certificat sans avertissement.
+
+### 3. Lancer les services et charger les fiches
+
+Depuis la racine du dépôt, exécutez les deux commandes suivantes.
 
 ```bash
 docker compose up -d --build qdrant api nginx
 docker compose --profile tools run --build --rm seed
 ```
 
-La deuxième commande charge et vérifie toutes les fiches des protocoles présents dans `backend/data/`. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version du protocole.
+La deuxième commande charge et vérifie les neuf catalogues. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version des protocoles. Après un renouvellement de certificat, recréez le proxy avec `docker compose up -d --force-recreate nginx`.
 
-### 4. Essayer le parcours et vérifier sur smartphone
+### 4. Vérifier la démo sur ordinateur ou téléphone
 
-- **Ordinateur** : ouvrez **`https://localhost`** (le port HTTP `80` redirige automatiquement vers HTTPS `443`). Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Consultez l’état des services sur **`https://localhost/api/health/ready`**.
-- **Smartphone (même réseau Wi-Fi)** : ouvrez **`https://<IP-LAN>`** (ex. `https://192.168.1.50`), vérifiez le certificat HTTPS (contexte sécurisé requis par les navigateurs mobiles pour la géolocalisation et le microphone), puis contrôlez :
-  1. **Permissions GPS** : ouvrez **Lieu de l’incident** → **Obtenir ma position GPS**, vérifiez la demande d’autorisation, puis vérifiez que le refus ou l’absence de GPS laisse le guidage et la saisie manuelle disponibles.
-  2. **Permission microphone** (si activée dans votre branche UI) : vérifiez la demande d’autorisation micro et le repli vers la saisie textuelle en cas de refus.
-  3. **Bouton d’appel SAMU 141** : une fois l’interface chargée, vérifiez que le bouton **SAMU 141** reste immédiatement cliquable et ouvre le composeur sans attendre de réponse du LLM (et sans appeler réellement ce numéro lors d’un exercice).
+Ouvrez `https://localhost` avec le réglage local ou `https://192.168.1.50` avec l’adresse LAN donnée en exemple. Ajoutez `:8443` si vous avez choisi ce port. Sur le téléphone, utilisez le même Wi-Fi. La publication sur Internet et l’installation de la PWA sont facultatives.
 
-Pour arrêter la démo en conservant les volumes Qdrant et SQLite, exécutez `docker compose down`.
+- Vérifiez `/api/health/ready` sur cette même adresse. En français, choisissez **Essayer un exemple**, puis **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ».
+- Vérifiez le refus du GPS et du micro, la saisie manuelle et la correction du brouillon de dictée avec une situation fictive. Ne confirmez aucune position réelle.
+- Le test automatisé du bouton d’appel intercepte le composeur. Ne lancez aucun appel réel pour la recette.
 
-### Garanties de sécurité du déploiement
+Pour arrêter la démo en conservant les volumes, exécutez `docker compose down`.
 
-- **Réseau privé** : `qdrant` est isolé sur le réseau Docker `private` (`internal: true`) sans port publié ; `nginx` est uniquement relié à `api` sur `proxy`.
-- **Limitation de débit & en-têtes** : Nginx limite le débit par IP (`429` JSON) sur `/api/sessions`, `/api/sessions/*/turn`, `/api/transcribe` et `/api/`, complète les limites applicatives FastAPI, impose `Permissions-Policy: geolocation=(self), microphone=(self)` et `Cache-Control: no-store` sur l’API.
-- **Zéro journalisation sensible** : Nginx (`access_log off`) et Uvicorn (`--no-access-log`) ne journalisent ni les jetons de session dans les URL, ni les textes saisis, ni les coordonnées GPS, ni les fichiers audio.
+### Protections et limites
+
+Nginx est le seul service publié. L’API et Qdrant ne publient aucun port hôte. Nginx limite les requêtes par adresse IP, y compris sur les deux routes audio. Un dépassement renvoie une erreur JSON 429 avec `Retry-After`. Les réponses API portent `Cache-Control: no-store`. Le jeton de session donne accès au bilan et figure dans les chemins de l’API. Gardez les URL de session et les traces réseau privées. Les détails et la recette figurent dans [S3-04](s3-04.md).
 
 ## Transcription locale (S3-03)
 

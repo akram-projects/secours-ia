@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CERT_DIR="$ROOT_DIR/nginx/certs"
@@ -7,6 +8,10 @@ mkdir -p "$CERT_DIR"
 
 HOSTS=("localhost" "127.0.0.1" "::1")
 for arg in "$@"; do
+  if [[ ! "$arg" =~ ^[a-zA-Z0-9:][a-zA-Z0-9.:-]*$ ]]; then
+    echo "Nom ou adresse invalide." >&2
+    exit 1
+  fi
   HOSTS+=("$arg")
 done
 

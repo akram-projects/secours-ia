@@ -91,7 +91,7 @@ class _Reservation:
     session: Session
 
 
-_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{32,64}$')
+_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{43}$')
 
 
 def _hash_token(token: str) -> str:

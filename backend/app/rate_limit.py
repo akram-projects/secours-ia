@@ -32,12 +32,14 @@ class SlidingWindowLimiter:
         limit = self.session_create_rpm if bucket == 'session_create' else self.general_rpm
         if limit <= 0:
             return True
-        now = self.clock()
-        cutoff = now - self.window_seconds
         key = (bucket, client_key)
         with self._lock:
+            now = self.clock()
+            cutoff = now - self.window_seconds
             if len(self._buckets) >= self.max_keys and key not in self._buckets:
                 self._prune(cutoff)
+                if len(self._buckets) >= self.max_keys:
+                    return False
             events = self._buckets.get(key)
             if events is None:
                 events = deque()
@@ -53,7 +55,3 @@ class SlidingWindowLimiter:
         stale = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
         for k in stale:
             del self._buckets[k]
-        if len(self._buckets) >= self.max_keys:
-            # Drop oldest bucket deterministically if memory cap is reached.
-            oldest = next(iter(self._buckets))
-            del self._buckets[oldest]

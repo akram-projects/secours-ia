@@ -1,6 +1,6 @@
-FROM nginx:1.27-alpine
+FROM nginx:1.28-alpine
 RUN apk add --no-cache openssl
-COPY nginx.conf /etc/nginx/nginx.conf
+COPY nginx.conf /etc/nginx/nginx.conf.template
 COPY security-headers.conf /etc/nginx/security-headers.conf
 COPY proxy-common.conf /etc/nginx/proxy-common.conf
 COPY proxy-api.conf /etc/nginx/proxy-api.conf

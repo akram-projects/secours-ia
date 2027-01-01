@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from ipaddress import ip_address
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -120,8 +121,8 @@ def create_app(
     def _client_key(request: Request) -> str:
         if settings.trust_proxy_headers:
             forwarded = request.headers.get('x-real-ip', '').strip()
-            if forwarded:
-                return forwarded
+            with suppress(ValueError):
+                return str(ip_address(forwarded))
         return request.client.host if request.client else 'unknown'
 
     @app.middleware('http')
@@ -131,7 +132,7 @@ def create_app(
         bucket = 'session_create' if request.method == 'POST' and path == '/api/sessions' else 'api'
         if (
             api_request
-            and path not in ('/api/health', '/api/health/ready')
+            and path != '/api/health'
             and not limiter.allow(_client_key(request), bucket=bucket)
         ):
             problem = ApiError(
@@ -141,7 +142,7 @@ def create_app(
             response: Response = JSONResponse(
                 problem.model_dump(),
                 status_code=429,
-                headers={'Retry-After': '10'},
+                headers={'Retry-After': '60'},
             )
         else:
             try:

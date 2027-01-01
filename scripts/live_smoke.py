@@ -1,6 +1,7 @@
 """Manual deployment check. Only synthetic inputs, with no telephone interaction."""
 
 import argparse
+import ssl
 
 import httpx
 
@@ -65,12 +66,14 @@ def exercise(client, classifier, graph, repository):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--url', default='http://127.0.0.1:8000')
-    parser.add_argument('--classifier', default='groq')
+    parser.add_argument('--url', default='https://localhost')
+    parser.add_argument('--ca', help='Certificat de confiance local au format PEM')
+    parser.add_argument('--classifier', default='fixture')
     parser.add_argument('--graph', default='langgraph')
     parser.add_argument('--repository', default='qdrant')
     args = parser.parse_args()
-    with httpx.Client(base_url=args.url, timeout=30, trust_env=False) as client:
+    tls = ssl.create_default_context(cafile=args.ca)
+    with httpx.Client(base_url=args.url, timeout=30, trust_env=False, verify=tls) as client:
         exercise(client, args.classifier, args.graph, args.repository)
     print('Parcours, relais et bilan de simulation vérifiés.')
 
