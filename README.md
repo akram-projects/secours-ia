@@ -29,19 +29,21 @@ Le sélecteur propose le français (`fr`), l’arabe standard (`ar`) et la darij
 
 À l’accueil, choisissez la langue avant de commencer. Si elle est disponible, la session vierge redémarre automatiquement dans cette langue. Après une interaction, pendant une opération ou en présence d’un lieu ou d’un brouillon, le parcours en cours garde sa langue. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. À la création d’une session, le client envoie à `POST /api/sessions` la langue sélectionnée si elle figure dans `languages` de `GET /api/health`, sinon le français. L’API accepte par exemple `{"language":"ar"}`. En l’absence de langue, les nouvelles sessions et les anciennes sessions SQLite utilisent le français. Une demande explicite pour une langue indisponible reçoit le statut HTTP 422. La langue est conservée avec la session et les références des fiches du bilan.
 
-**Essayer un exemple** propose trois situations fictives au début de l’évaluation. Choisissez **Hémorragie**, **Suspicion d’arrêt cardiaque** ou **Étouffement**. Le texte apparaît dans la langue du parcours. Vous pouvez le corriger avant de sélectionner **Envoyer**. Ces choix disparaissent dès que le champ contient du texte.
+Pour essayer une situation fictive, ouvrez **3 exemples de simulation** sous les commandes vocales de l’accueil. Choisissez **Hémorragie**, **Suspicion d’arrêt cardiaque** ou **Étouffement**. Le texte apparaît dans la langue du parcours. Vous pouvez le corriger avant de sélectionner **Envoyer**. Les exemples disparaissent dès que le champ contient du texte.
 
-Pour les questions sur un objet fiché dans la plaie, la réaction de la personne ou l’absence de respiration normale dans le parcours cardiaque, les boutons décrivent l’observation. Le choix **Je ne sais pas** reste disponible. Si vous répondez par texte ou dictée, vérifiez l’interprétation proposée avant de la confirmer ou de la corriger.
+Pour les questions sur un objet fiché dans la plaie, la réaction de la personne ou l’absence de respiration normale dans le parcours cardiaque, les boutons décrivent l’observation. Le choix **Je ne sais pas** reste disponible. Si vous répondez par texte ou dictée, vérifiez l’interprétation proposée avant de la confirmer ou de la corriger. L’historique et le bilan reprennent le libellé de l’observation confirmée pour les fiches de la version actuelle.
 
 Avec `CLASSIFIER=fixture`, des formulations fictives limitées en français, arabe et darija permettent un essai local sans transmettre de texte à un fournisseur. Ce classificateur de démonstration ne comprend pas librement ces langues. Avec `CLASSIFIER=groq`, le texte fictif est envoyé à Groq uniquement si l’autorisation explicite correspondante (`ALLOW_SYNTHETIC_CLOUD=1`) est activée ; ses résultats ne constituent pas une validation linguistique ou médicale.
 
-**Dictée.** Lorsque le service de transcription est disponible (`GET /api/health` annonce `transcription: true`), choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
+Pour ces trois questions, `fixture` reconnaît aussi les deux observations affichées si vous les reprenez dans la langue du parcours, sur la fiche correspondante. La confirmation reste obligatoire pour toute interprétation de ces réponses saisies ou dictées.
+
+**Dictée.** Lorsque le service de transcription est disponible (`GET /api/health` annonce `transcription: true`), choisissez **Dicter** à côté du champ vide, autorisez le micro puis utilisez **Arrêter et transcrire**. Dès que le champ contient du texte, **Envoyer** remplace **Dicter**. Relisez et corrigez le brouillon avant l’envoi. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
 
 Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
 
 ## Lecture et interruptions · S3-02
 
-**Activer le mode vocal** permet de dicter la description initiale et de lire les questions et les consignes disponibles. Le micro peut s’ouvrir après la fin d’une question. Une consigne, une confirmation en attente ou un échec de lecture ne déclenchent aucune écoute automatique. **Répéter la fiche** interrompt le micro avant la lecture. La dictée manuelle reste possible lorsque le service de transcription est disponible.
+Activez **Mode vocal automatique** pour dicter la description initiale et écouter les questions et les consignes disponibles. Le micro peut s’ouvrir après la fin d’une question. Une consigne, une confirmation en attente ou un échec de lecture ne déclenchent aucune écoute automatique. **Répéter la fiche** interrompt le micro avant la lecture. Si la transcription est indisponible, **Lecture automatique** permet d’écouter les fiches après l’envoi de la description, sans activer le micro.
 
 La détection de fin de parole analyse le niveau sonore dans le navigateur. Après environ 1,1 seconde de silence suivant la parole, le brouillon est demandé au service de transcription. Une absence de parole détectée pendant 6 secondes annule la capture. Si l’analyse audio est indisponible, utilisez **Arrêter et transcrire**. Ces seuils restent à éprouver sur téléphone et en milieu bruyant.
 
@@ -103,7 +105,7 @@ La deuxième commande charge et vérifie les neuf catalogues. Si Qdrant démarre
 
 Ouvrez `https://localhost` avec le réglage local ou `https://192.168.1.50` avec l’adresse LAN donnée en exemple. Ajoutez `:8443` si vous avez choisi ce port. Sur le téléphone, utilisez le même Wi-Fi. La publication sur Internet et l’installation de la PWA sont facultatives.
 
-- Vérifiez `/api/health/ready` sur cette même adresse. En français, choisissez **Hémorragie** sous **Essayer un exemple**, puis **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ».
+- Vérifiez `/api/health/ready` sur cette même adresse. En français, ouvrez **3 exemples de simulation**, choisissez **Hémorragie**, puis **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ».
 - Vérifiez le refus du GPS et du micro, la saisie manuelle et la correction du brouillon de dictée avec une situation fictive. Ne confirmez aucune position réelle.
 - Le test automatisé du bouton d’appel intercepte le composeur. Ne lancez aucun appel réel pour la recette.
 
