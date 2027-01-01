@@ -20,7 +20,16 @@ services:
       QDRANT_URL: http://qdrant:6333
       QDRANT_READ_KEY: ${QDRANT_READ_KEY:?set QDRANT_READ_KEY}
       SESSION_DB_PATH: ${SESSION_DB_PATH:-/data/sessions.db}
-    volumes: [session_data:/data]
+      TRANSCRIBER: ${TRANSCRIBER:-faster_whisper}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_MODEL_DIR: ${WHISPER_MODEL_DIR:-/data/whisper}
+      MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-5242880}
+      TRANSCRIBE_TIMEOUT_SECONDS: ${TRANSCRIBE_TIMEOUT_SECONDS:-18}
+    volumes:
+      - session_data:/data
+      - whisper_models:/data/whisper
     depends_on: [qdrant]
     ports: ["127.0.0.1:8000:8000"]
     networks: [private, egress]
@@ -35,6 +44,7 @@ services:
 volumes:
   qdrant_data:
   session_data:
+  whisper_models:
 networks:
   private:
     internal: true

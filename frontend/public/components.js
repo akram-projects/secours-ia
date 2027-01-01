@@ -1,4 +1,5 @@
 import {useVoice, VoiceControls} from './voice.js';
+import {examples} from './i18n.js';
 
 const h = React.createElement;
 
@@ -88,8 +89,6 @@ export function Current({view, synced, replies, t}) {
     record && h('h1', {className: 'instruction', lang: record.language, dir: 'auto'}, record.text));
 }
 
-const example = 'Un adulte saigne abondamment du bras';
-
 const handover = ['operator', 'on_site', 'close'];
 
 // Reste utilisable quand une réponse est en cours ou qu'un brouillon est saisi.
@@ -141,6 +140,8 @@ export function Responses({view, health, send, t, mode}) {
   const actions = view.options.filter(action => answerOptions.includes(action) || (view.paused && handover.includes(action)));
   const reportOnly = view.pending || view.record?.kind === 'instruction';
   const intake = view.node === 'intake';
+  const sessionLanguage = view.language || 'fr';
+  const sample = Object.hasOwn(examples, sessionLanguage) ? examples[sessionLanguage] : null;
   const message = text.trim();
   function submit(event) {
     event.preventDefault();
@@ -173,8 +174,8 @@ export function Responses({view, health, send, t, mode}) {
           t.privacy),
         text.length >= 450 && h('small', null, text.length + ' / 500')),
       h(VoiceControls, {voice, t, draft: !!text}),
-      intake && !message && (view.language || 'fr') === 'fr' && h('button', {type: 'button', className: 'example',
-        onClick: () => { edit(example); field.current.focus(); }},
+      intake && !message && sample && h('button', {type: 'button', className: 'example',
+        onClick: () => { edit(sample); field.current.focus(); }},
         icon('example'), t.example)));
 }
 

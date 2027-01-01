@@ -372,7 +372,7 @@ def exercise_pwa(page):
 
 
 def exercise_voice(page):
-    """Simulate the pending S3-03 contract without ever opening a real microphone."""
+    """Simulate S3-03, the microphone and the player without accessing real devices."""
     def button(text):
         return page.get_by_role('button', name=text, exact=True)
 
@@ -456,6 +456,7 @@ def exercise_voice(page):
     # Fichiers fictifs dans la page de test uniquement. Aucun chargement de son.
     page.evaluate("""async () => {
         const {recordings} = await import('/audio-manifest.js');
+        recordings.length = 0;
         for (const node_id of ['scene', 'adult']) {
             recordings.push({protocol_id: 'bleeding_adult_simple', version: '0.2-demo',
                              language: 'fr', node_id, file: node_id + '.mp3'});
@@ -483,6 +484,30 @@ def exercise_voice(page):
     button(RESUME).click()
     expect(button('Activer le mode vocal')).to_be_enabled()
     assert page.evaluate('!tracks')
+
+    # Vérifier une nouvelle session arabe puis darija : exemple localisé et langue envoyée.
+    for code, expected_example in [
+        ('ar', 'نزيف شديد عند شخص بالغ'),
+        ('ary', 'واحد راشد كينزف بزاف'),
+    ]:
+        page.evaluate('window.spoken = null; window.turns = 0;')
+        lang.select_option(code)
+        expect(page.locator('html')).to_have_attribute('lang', code)
+        expect(page.locator('html')).to_have_attribute('dir', 'rtl')
+        new_label = 'جلسة جديدة'
+        button(new_label).click()
+        textbox = page.locator('.composer textarea')
+        expect(textbox).to_be_enabled()
+        page.locator('button.example').click()
+        expect(textbox).to_have_value(expected_example)
+        assert page.evaluate('window.turns === 0')
+        textbox.fill('')
+        mic_label = 'إملاء إجابة' if code == 'ar' else 'جاوب بالصوت'
+        stop_label = 'إيقاف وتحويل إلى نص' if code == 'ar' else 'حبس وحوّل الكلام لنص'
+        button(mic_label).click()
+        button(stop_label).click()
+        expect(textbox).to_have_value('Description à corriger')
+        assert page.evaluate('code => window.spoken === code && !window.tracks && !window.turns', code)
 
 
 def main():

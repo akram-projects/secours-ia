@@ -2,6 +2,13 @@
 // restent toujours dans leur langue d'origine.
 export const languages = {fr: 'Français', ar: 'العربية', ary: 'الدارجة المغربية'};
 
+// Exemples d'hémorragie vérifiés pour chaque langue de session.
+export const examples = {
+  fr: 'Un adulte saigne abondamment du bras',
+  ar: 'نزيف شديد عند شخص بالغ',
+  ary: 'واحد راشد كينزف بزاف',
+};
+
 const labels = {
   language: ['Langue de l’interface', 'لغة الواجهة', 'اللغة ديال الواجهة'],
   conversation: ['Conversation', 'المحادثة', 'المحادثة'],
@@ -124,7 +131,7 @@ const labels = {
   stopPlaying: ['Arrêter la lecture', 'إيقاف القراءة', 'حبس القراية'],
   replay: ['Répéter la fiche', 'إعادة قراءة البطاقة', 'عاود قرا البطاقة'],
   audioError: ['Lecture indisponible. La fiche reste affichée.', 'الصوت غير متاح. تبقى البطاقة معروضة.', 'الصوت ما خدامش. البطاقة باقية باينة.'],
-  waitingAudio: ['Les enregistrements des fiches ne sont pas encore disponibles.', 'تسجيلات البطاقات غير متاحة بعد.', 'تسجيلات البطاقات مازال ما متوفراش.'],
+  waitingAudio: ['Aucun enregistrement pour la langue de cette session.', 'لا توجد تسجيلات بلغة هذه الجلسة.', 'ما كايناش تسجيلات بلغة هاد الجلسة.'],
   stop: ['Arrêter et transcrire', 'إيقاف وتحويل إلى نص', 'حبس وحوّل الكلام لنص'],
   cancelMic: ['Annuler la dictée', 'إلغاء الإملاء', 'لغي التسجيل'],
   requesting: ['Autorisez le microphone pour dicter.', 'اسمح باستخدام الميكروفون للإملاء.', 'سمح للميكروفون باش تجاوب بالصوت.'],
@@ -136,6 +143,7 @@ const labels = {
   denied: ['Accès au microphone refusé. Écrivez votre réponse.', 'رُفض إذن الميكروفون. اكتب إجابتك.', 'ما تسمحش للميكروفون. كتب جوابك.'],
   micError: ['Microphone indisponible. Écrivez votre réponse.', 'الميكروفون غير متاح. اكتب إجابتك.', 'الميكروفون ما خدامش. كتب جوابك.'],
   noSpeech: ['Aucune parole reconnue. Réessayez ou écrivez votre réponse.', 'لم يتم التعرف على كلام. أعد المحاولة أو اكتب إجابتك.', 'ما تفهم حتى كلام. عاود جرّب ولا كتب جوابك.'],
+  invalidAudio: ['Enregistrement illisible. Réessayez ou écrivez votre réponse.', 'تعذّرت قراءة التسجيل. أعد المحاولة أو اكتب إجابتك.', 'ما قدرناش نقراو التسجيل. عاود جرّب ولا كتب جوابك.'],
   tooLong: ['Réponse trop longue. Dictez une réponse plus courte ou écrivez-la.', 'الإجابة طويلة جداً. أمْلِ إجابة أقصر أو اكتبها.', 'الجواب طويل بزاف. قصّرو ولا كتبو.'],
 };
 

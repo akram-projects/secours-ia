@@ -29,9 +29,12 @@ export function useVoiceMode({view, busy, error, restored, t}) {
 
 // Un contrôleur par fiche. Ni la révision ni les données de session ne sont
 // envoyées avec l'audio. Les anciens callbacks perdent toute autorité à l'arrêt.
-export function createVoice({view, enabled, automatic, microphoneDenied, status, onText, hasDraft}) {
+export function createVoice({
+  view, enabled, automatic, microphoneDenied, status, onText, hasDraft, catalog = recordings,
+}) {
   const {record, pending, language = 'fr'} = view;
-  const source = record?.language === language ? audioSource(record) : null;
+  const source = record?.language === language ? audioSource(record, catalog) : null;
+  const hasRecordings = catalog.some(item => item.language === language);
   const player = createPlayer(status);
   const capture = createCapture({
     status(value) {
@@ -68,7 +71,7 @@ export function createVoice({view, enabled, automatic, microphoneDenied, status,
     player.stop();
     capture.cancel();
   }
-  return {begin, cancel, read, source, enabled, start: () => listen(true), stop: capture.stop};
+  return {begin, cancel, read, source, hasRecordings, enabled, start: () => listen(true), stop: capture.stop};
 }
 
 // Responses est remonté à chaque révision. Le nettoyage synchrone précède
@@ -98,10 +101,10 @@ export function useVoice({view, health, t, setText, field, mode}) {
 
 export function VoiceControls({voice, t, draft}) {
   const h = React.createElement;
-  const {status, enabled, start, stop, cancel, read, source, mode} = voice;
+  const {status, enabled, start, stop, cancel, read, source, hasRecordings, mode} = voice;
   const active = ['requesting', 'recording', 'transcribing'].includes(status);
   const playing = status === 'playing';
-  const available = enabled || recordings.length > 0;
+  const available = enabled || hasRecordings;
   const hint = mode.microphoneDenied.current ? t.manualMic : t.voiceHint;
   return h('div', {className: 'voice'},
     h('div', {className: 'tools'},
@@ -115,6 +118,6 @@ export function VoiceControls({voice, t, draft}) {
       active && h('button', {type: 'button', onClick: cancel}, t.cancelMic)),
     h('small', {id: 'voice-hint'},
       enabled ? hint + ' ' + t.micPrivacy : t.pendingService,
-      !recordings.length && ' ' + t.waitingAudio),
+      !hasRecordings && ' ' + t.waitingAudio),
     h('p', {role: 'status'}, status && t[status]));
 }

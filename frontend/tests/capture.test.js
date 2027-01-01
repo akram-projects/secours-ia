@@ -174,3 +174,44 @@ test('adaptateur S3-03 · seuls le son et la langue sont transmis', async () => 
     await assert.rejects(transcribe(blob, 'ar', signal));
   }
 });
+
+test('arrêt automatique avant la limite de 20 secondes du serveur', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {capture, log} = device();
+  await capture.start('fr');
+  t.mock.timers.tick(19499);
+  assert.equal(log.stops, 0);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(log.stops, 1);
+  assert.equal(log.uploads.length, 1);
+  assert.equal(log.status.at(-1), 'review');
+});
+
+test('erreurs HTTP de transcription sans brouillon ni affichage du détail serveur', async t => {
+  let response;
+  t.mock.method(globalThis, 'fetch', async () => response);
+  for (const [status, code, expected] of [
+    [422, 'empty_audio', 'noSpeech'],
+    [413, 'audio_too_large', 'tooLong'],
+    [413, 'audio_too_long', 'tooLong'],
+    [413, null, 'tooLong'],
+    [422, 'transcript_too_long', 'tooLong'],
+    [422, 'invalid_audio', 'invalidAudio'],
+    [415, 'unsupported_audio_format', 'invalidAudio'],
+    [422, 'unknown', 'pendingService'],
+    [503, 'transcriber_unavailable', 'pendingService'],
+    [504, 'transcriber_timeout', 'pendingService'],
+    [502, null, 'pendingService'],
+  ]) {
+    response = code ? Response.json({code, detail: 'Détail interne'}, {status}) :
+      new Response('Erreur du proxy', {status});
+    const {capture, log} = device({upload: transcribe});
+    await capture.start('fr');
+    capture.stop();
+    await settle();
+    assert.equal(log.status.at(-1), expected, code || String(status));
+    assert.equal(log.stops, 1);
+    assert.deepEqual(log.drafts, []);
+  }
+});

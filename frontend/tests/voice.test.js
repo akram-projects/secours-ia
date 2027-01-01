@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {setImmediate as settle} from 'node:timers/promises';
-import {recordings} from '../public/audio-manifest.js';
 import {audioSource} from '../public/playback.js';
 import {createVoice} from '../public/voice.js';
 import {speechGate, watchSpeech} from '../public/speech.js';
@@ -12,7 +11,6 @@ const question = {...ref, kind: 'question'};
 const view = {node: ref.node_id, record: question, options: ['message'], language: 'fr'};
 
 function setup(overrides = {}, {enabled = true, automatic = true, reject = false, denied = false} = {}) {
-  recordings.splice(0, recordings.length, clip);
   const log = {players: [], grants: 0, tracks: 0, statuses: [], draft: ''};
   globalThis.document = {visibilityState: 'visible'};
   globalThis.window = {
@@ -44,6 +42,7 @@ function setup(overrides = {}, {enabled = true, automatic = true, reject = false
   }});
   const voice = createVoice({
     view: {...view, ...overrides}, enabled, automatic, microphoneDenied: {current: denied},
+    catalog: [clip],
     status: status => log.statuses.push(status), onText: text => { log.draft = text; },
     hasDraft: () => !!log.draft,
   });
@@ -192,4 +191,31 @@ test('analyse locale · arrêt du contexte audio et de la source, secours sans W
   dispose();
   assert.equal(disconnected, 1);
   assert.equal(closed, 1);
+});
+
+test('catalogue partiel · la disponibilité suit la langue du parcours', async () => {
+  // setup installe une seule référence française.
+  for (const language of ['ar', 'ary']) {
+    const {voice, log} = setup({language, record: {...question, language}}, {enabled: false});
+    assert.equal(voice.hasRecordings, false);
+    assert.equal(voice.source, null);
+    voice.begin();
+    await settle();
+    assert.equal(log.players.length + log.grants, 0);
+  }
+  const {voice, log} = setup({}, {enabled: false});
+  assert.equal(voice.hasRecordings, true);
+  voice.begin();
+  assert.equal(log.players[0].src, '/audio/' + clip.file);
+  log.players[0].onended();
+  await settle();
+  assert.equal(log.grants, 0);
+});
+
+test('répéter une question en attente de confirmation ne réactive pas le micro', async () => {
+  const {voice, log} = setup({pending: 'yes'});
+  voice.read();
+  log.players[0].onended();
+  await settle();
+  assert.equal(log.grants, 0);
 });

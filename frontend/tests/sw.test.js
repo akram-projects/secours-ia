@@ -11,11 +11,13 @@ test('la coque hors ligne contient les modules et laisse passer toutes les requÃ
     addEventListener(name, listener) { listeners[name] = listener; },
     skipWaiting() {},
   };
-  globalThis.caches = {open: async () => ({addAll(paths) { shell = paths; }})};
+  let cacheName;
+  globalThis.caches = {open: async name => { cacheName = name; return {addAll(paths) { shell = paths; }}; }};
   await import('../public/sw.js');
   let install;
   listeners.install({waitUntil(promise) { install = promise; }});
   await install;
+  assert.equal(cacheName, 'secours-shell-v12.1');
   for (const path of shell) {
     assert.ok(!path.startsWith('/api/'));
     assert.ok(existsSync(new URL('../public' + path, import.meta.url)), path);
