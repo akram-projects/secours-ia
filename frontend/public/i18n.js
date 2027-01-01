@@ -2,6 +2,13 @@
 // restent toujours dans leur langue d'origine.
 export const languages = {fr: 'Français', ar: 'العربية', ary: 'الدارجة المغربية'};
 
+// Exemples d'hémorragie vérifiés pour chaque langue de session.
+export const examples = {
+  fr: 'Un adulte saigne abondamment du bras',
+  ar: 'نزيف شديد عند شخص بالغ',
+  ary: 'واحد راشد كينزف بزاف',
+};
+
 const labels = {
   language: ['Langue de l’interface', 'لغة الواجهة', 'اللغة ديال الواجهة'],
   conversation: ['Conversation', 'المحادثة', 'المحادثة'],

@@ -438,6 +438,30 @@ def exercise_voice(page):
     expect(button(RESUME)).to_be_enabled()
     assert page.evaluate('!tracks && dials.length === 1')
 
+    # Vérifier une nouvelle session arabe puis darija : exemple localisé et langue envoyée.
+    for code, expected_example in [
+        ('ar', 'نزيف شديد عند شخص بالغ'),
+        ('ary', 'واحد راشد كينزف بزاف'),
+    ]:
+        page.evaluate('window.spoken = null; window.turns = 0;')
+        lang.select_option(code)
+        expect(page.locator('html')).to_have_attribute('lang', code)
+        expect(page.locator('html')).to_have_attribute('dir', 'rtl')
+        new_label = 'جلسة جديدة'
+        button(new_label).click()
+        textbox = page.locator('.composer textarea')
+        expect(textbox).to_be_enabled()
+        page.locator('button.example').click()
+        expect(textbox).to_have_value(expected_example)
+        assert page.evaluate('window.turns === 0')
+        textbox.fill('')
+        mic_label = 'إملاء إجابة' if code == 'ar' else 'جاوب بالصوت'
+        stop_label = 'إيقاف وتحويل إلى نص' if code == 'ar' else 'حبس وحوّل الكلام لنص'
+        button(mic_label).click()
+        button(stop_label).click()
+        expect(textbox).to_have_value('Description à corriger')
+        assert page.evaluate('code => window.spoken === code && !window.tracks && !window.turns', code)
+
 
 def main():
     env = {
