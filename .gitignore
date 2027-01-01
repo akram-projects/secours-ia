@@ -8,3 +8,7 @@ playwright-report/
 *.db
 *.db-wal
 *.db-shm
+nginx/certs/*.crt
+nginx/certs/*.key
+nginx/certs/*.pem
+nginx/certs/*.srl

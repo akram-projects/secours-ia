@@ -27,9 +27,9 @@ Seul le français est disponible dans la démo. Le champ `languages` de `GET /ap
 
 Pour préparer l’arabe standard (`ar`) et la darija (`ary`), le serveur vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Une langue nécessite les trois parcours et un classificateur dédié. Les tests utilisent des variantes fictives. La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. Les traductions, leur relecture et la voix restent à réaliser.
 
-## Démarrer avec Docker Compose
+## Démarrer avec Docker Compose (Nginx + HTTPS)
 
-Installez **Docker avec Compose v2** et démarrez Docker. Compose construit l’interface React et lance FastAPI, LangGraph et Qdrant. Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.
+Installez **Docker avec Compose v2** et démarrez Docker. Compose construit l’interface React et lance **Nginx (HTTPS)**, **FastAPI + LangGraph** et **Qdrant** (sur un réseau privé interne sans exposition sur l’hôte). Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.
 
 ### 1. Récupérer le projet
 
@@ -38,30 +38,44 @@ git clone https://github.com/akram-projects/secours-ia.git
 cd secours-ia
 ```
 
-### 2. Configurer la démo
+### 2. Configurer les secrets (`.env`) et le certificat TLS
 
-Si vous avez déjà une configuration fonctionnelle, passez à l’étape 3. Sinon, dupliquez [`.env.example`](.env.example) sous le nom `.env` à la racine du projet. Ne publiez jamais ce fichier.
-
-- **Qdrant** — remplacez `QDRANT_WRITE_KEY` et `QDRANT_READ_KEY` par deux secrets aléatoires différents, par exemple deux mots de passe générés localement.
-- **Premier essai sans Groq** — choisissez `CLASSIFIER=fixture` et `ALLOW_SYNTHETIC_CLOUD=0`. Laissez `GROQ_API_KEY` vide.
-- **Option avec Groq** — choisissez plutôt `CLASSIFIER=groq` et `ALLOW_SYNTHETIC_CLOUD=1`, renseignez `GROQ_API_KEY` et gardez `GROQ_MODEL=openai/gpt-oss-20b`. Ce mode transmet les textes à Groq et consomme du quota.
+1. Dupliquez [`.env.example`](.env.example) sous le nom `.env` à la racine du projet. Ne publiez jamais ce fichier ; toutes les clés restent côté serveur.
+   - **Qdrant** — remplacez `QDRANT_WRITE_KEY` et `QDRANT_READ_KEY` par deux secrets aléatoires différents.
+   - **Premier essai sans Groq** — choisissez `CLASSIFIER=fixture` et `ALLOW_SYNTHETIC_CLOUD=0`. Laissez `GROQ_API_KEY` vide.
+   - **Option avec Groq** — choisissez `CLASSIFIER=groq` et `ALLOW_SYNTHETIC_CLOUD=1`, renseignez `GROQ_API_KEY` et gardez `GROQ_MODEL=openai/gpt-oss-20b`. Ce mode transmet les textes à Groq et consomme du quota.
+2. Générez un certificat HTTPS local pour `localhost` et, si vous testez depuis un smartphone sur le réseau local, ajoutez l’adresse IP de votre machine :
+   ```bash
+   ./scripts/generate_tls_cert.sh 192.168.1.50
+   ```
+   *(Avec `mkcert`, l’autorité locale `rootCA.pem` peut être installée sur le smartphone pour éviter les blocages de permissions liés aux certificats auto-signés. À défaut, le conteneur Nginx génère un certificat auto-signé de secours au démarrage si `nginx/certs/server.crt` est absent.)*
 
 ### 3. Lancer les services et charger le protocole
 
-Exécutez les commandes depuis la racine du dépôt. Avec Podman Compose, remplacez `docker compose` par `podman-compose`.
+Exécutez les commandes depuis la racine du dépôt. Avec Podman Compose, remplacez `docker compose` par `podman-compose` (pensez à ouvrir le port `443/tcp` dans le pare-feu local pour l’accès smartphone).
 
 ```bash
-docker compose up -d --build qdrant api
+docker compose up -d --build qdrant api nginx
 docker compose --profile tools run --build --rm seed
 ```
 
 La deuxième commande charge et vérifie toutes les fiches des protocoles présents dans `backend/data/`. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version du protocole.
 
-### 4. Essayer le parcours
+### 4. Essayer le parcours et vérifier sur smartphone
 
-Ouvrez **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Tapez `oui` pour tester la confirmation ou utilisez les boutons.
+- **Ordinateur** : ouvrez **`https://localhost`** (le port HTTP `80` redirige automatiquement vers HTTPS `443`). Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Consultez l’état des services sur **`https://localhost/api/health/ready`**.
+- **Smartphone (même réseau Wi-Fi)** : ouvrez **`https://<IP-LAN>`** (ex. `https://192.168.1.50`), vérifiez le certificat HTTPS (contexte sécurisé requis par les navigateurs mobiles pour la géolocalisation et le microphone), puis contrôlez :
+  1. **Permissions GPS** : ouvrez **Lieu de l’incident** → **Obtenir ma position GPS**, vérifiez la demande d’autorisation, puis vérifiez que le refus ou l’absence de GPS laisse le guidage et la saisie manuelle disponibles.
+  2. **Permission microphone** (si activée dans votre branche UI) : vérifiez la demande d’autorisation micro et le repli vers la saisie textuelle en cas de refus.
+  3. **Bouton d’appel SAMU 141** : une fois l’interface chargée, vérifiez que le bouton **SAMU 141** reste immédiatement cliquable et ouvre le composeur sans attendre de réponse du LLM (et sans appeler réellement ce numéro lors d’un exercice).
 
-En cas de problème, consultez [l’état des services](http://127.0.0.1:8000/api/health/ready). Pour arrêter la démo en conservant les fiches, exécutez `docker compose down`.
+Pour arrêter la démo en conservant les volumes Qdrant et SQLite, exécutez `docker compose down`.
+
+### Garanties de sécurité du déploiement
+
+- **Réseau privé** : `qdrant` est isolé sur le réseau Docker `private` (`internal: true`) sans port publié ; `nginx` est uniquement relié à `api` sur `proxy`.
+- **Limitation de débit & en-têtes** : Nginx limite le débit par IP (`429` JSON) sur `/api/sessions`, `/api/sessions/*/turn`, `/api/transcribe` et `/api/`, complète les limites applicatives FastAPI, impose `Permissions-Policy: geolocation=(self), microphone=(self)` et `Cache-Control: no-store` sur l’API.
+- **Zéro journalisation sensible** : Nginx (`access_log off`) et Uvicorn (`--no-access-log`) ne journalisent ni les jetons de session dans les URL, ni les textes saisis, ni les coordonnées GPS, ni les fichiers audio.
 
 ## Tests de l’interface
 

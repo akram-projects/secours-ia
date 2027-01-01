@@ -7,6 +7,7 @@ services:
       QDRANT__SERVICE__READ_ONLY_API_KEY: ${QDRANT_READ_KEY:?set QDRANT_READ_KEY}
     volumes: [qdrant_data:/qdrant/storage]
     networks: [private]
+    security_opt: [no-new-privileges:true]
   api:
     build: .
     environment:
@@ -20,10 +21,26 @@ services:
       QDRANT_URL: http://qdrant:6333
       QDRANT_READ_KEY: ${QDRANT_READ_KEY:?set QDRANT_READ_KEY}
       SESSION_DB_PATH: ${SESSION_DB_PATH:-/data/sessions.db}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      SESSION_CREATE_LIMIT_PER_MINUTE: ${SESSION_CREATE_LIMIT_PER_MINUTE:-20}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-1}
     volumes: [session_data:/data]
     depends_on: [qdrant]
-    ports: ["127.0.0.1:8000:8000"]
-    networks: [private, egress]
+    expose: ["8000"]
+    networks: [proxy, private, egress]
+    security_opt: [no-new-privileges:true]
+  nginx:
+    build: ./nginx
+    depends_on: [api]
+    environment:
+      TLS_SANS: ${TLS_SANS:-}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/certs:/etc/nginx/certs:z
+    networks: [proxy]
+    security_opt: [no-new-privileges:true]
   seed:
     build: .
     profiles: [tools]
@@ -32,10 +49,12 @@ services:
       QDRANT_URL: http://qdrant:6333
       QDRANT_WRITE_KEY: ${QDRANT_WRITE_KEY:?set QDRANT_WRITE_KEY}
     networks: [private]
+    security_opt: [no-new-privileges:true]
 volumes:
   qdrant_data:
   session_data:
 networks:
+  proxy: {}
   private:
     internal: true
   egress: {}
