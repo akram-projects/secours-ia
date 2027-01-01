@@ -1,0 +1,27 @@
+{
+  "emergency": "cardiac_arrest",
+  "id": "cardiac_arrest_adult_simple",
+  "version": "0.2-demo",
+  "language": "ar",
+  "approval": "draft_simulation_only",
+  "source": "https://www.resuscitationjournal.com/article/S0300-9572(25)00283-7/fulltext",
+  "scope": "شخص بالغ مفترض، والمكان آمن، والشخص لا يستجيب ولا يتنفس بشكل طبيعي. مسار للمحاكاة فقط؛ في الواقع يجب اتباع تعليمات موظف الطوارئ والمهنيين.",
+  "entry": "scene",
+  "safety": {
+    "required_checks": ["scene", "adult", "response", "breathing"],
+    "referral": "refer",
+    "branches": ["cpr_monitor"],
+    "max_clarifications": 1
+  },
+  "nodes": {
+    "scene": {"kind":"question","text":"هل المكان آمن بالنسبة إليك؟","contact":"اتصل بخدمات الطوارئ أو اطلب من شخص آخر الاتصال فوراً.","yes":"adult","no":"refer","unknown":"scene"},
+    "adult": {"kind":"question","text":"هل يبدو أن الشخص بالغ؟","yes":"response","no":"refer","unknown":"adult"},
+    "response": {"kind":"question","text":"هل لا يستجيب الشخص ولا يتفاعل عندما تناديه أو تحاول تنبيهه؟","yes":"breathing","no":"refer","unknown":"response"},
+    "breathing": {"kind":"question","text":"هل لا يتنفس الشخص، أو أن تنفسه غير طبيعي مثل اللهاث المتقطع؟","yes":"cpr_start","no":"refer","unknown":"breathing"},
+    "cpr_start": {"kind":"instruction","text":"محاكاة: ابدأ الإنعاش وفق تعليمات موظف الطوارئ، مع التناوب بين ضغطات الصدر والنفخات إذا كنت مدرّباً وكانت المعدات متوفرة.","next":"cpr_monitor"},
+    "cpr_monitor": {"kind":"question","text":"هل أصبح الشخص يتنفس بشكل طبيعي ويستجيب الآن؟","yes":"recovery","no":"cpr_continue","unknown":"refer"},
+    "cpr_continue": {"kind":"instruction","text":"محاكاة: واصل الإنعاش دون توقف واتبع فوراً تعليمات موظف الطوارئ أو المهنيين.","next":"cpr_monitor"},
+    "recovery": {"kind":"terminal","text":"إذا أصبح الشخص يتنفس بشكل طبيعي ويستجيب، أوقف هذا المسار واترك المهنيين يتولون الرعاية. لا تترك الشخص وحده أثناء الانتظار."},
+    "refer": {"kind":"terminal","text":"الحالة غير مشمولة أو غير واضحة. اتصل بخدمات الطوارئ واتبع تعليماتهم. لن تُعرض خطوات إضافية."}
+  }
+}

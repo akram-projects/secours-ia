@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 node_modules/
 playwright-report/
+backend/data/whisper/
 *.db
 *.db-wal
 *.db-shm

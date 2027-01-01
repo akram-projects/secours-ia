@@ -24,7 +24,16 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
       SESSION_CREATE_LIMIT_PER_MINUTE: ${SESSION_CREATE_LIMIT_PER_MINUTE:-20}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-1}
-    volumes: [session_data:/data]
+      TRANSCRIBER: ${TRANSCRIBER:-faster_whisper}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_MODEL_DIR: ${WHISPER_MODEL_DIR:-/data/whisper}
+      MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-5242880}
+      TRANSCRIBE_TIMEOUT_SECONDS: ${TRANSCRIBE_TIMEOUT_SECONDS:-18}
+    volumes:
+      - session_data:/data
+      - whisper_models:/data/whisper
     depends_on: [qdrant]
     expose: ["8000"]
     networks: [proxy, private, egress]
@@ -53,6 +62,7 @@ services:
 volumes:
   qdrant_data:
   session_data:
+  whisper_models:
 networks:
   proxy: {}
   private:

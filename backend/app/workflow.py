@@ -128,10 +128,10 @@ class Workflow:
             if french:
                 text = normalize_answer(text, session.protocol, session.node)
 
-        override = safety_override(text, stage) if french else None
-        if french and stage == 'intake':
+        override = safety_override(text, stage, session.language)
+        if stage == 'intake':
             # Refuse signals that no loaded protocol can handle.
-            found = signals(text)
+            found = signals(text, session.language)
             if found and not any(found <= COMPATIBLE[e] for e in protocols):
                 override = 'unsupported'
         if override:
@@ -144,10 +144,10 @@ class Workflow:
             return {'label': 'unavailable'}
         # Plain uncertainty was handled locally. An unknown description could be a change.
         if stage == 'answer' and (
-            label == 'unknown' or (french and conflicts_with_answer(text, label))
+            label == 'unknown' or conflicts_with_answer(text, label, session.language)
         ):
             return {'label': 'changed'}
-        if french and stage == 'intake' and conflicts_with_emergency(text, label):
+        if stage == 'intake' and conflicts_with_emergency(text, label, session.language):
             return {'label': 'unsupported'}
         return {'label': label}
 

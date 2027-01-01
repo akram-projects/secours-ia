@@ -183,3 +183,32 @@ test('seule une déclaration explicite envoie le geste avec sa référence exact
     ['turn', {revision: 3, action: 'next', text: ''}],
   ]);
 });
+
+test('la langue de l’interface ne remplace ni le parcours en cours ni sa session', async () => {
+  for (const languages of [['fr'], ['fr', 'ar', 'ary']]) {
+    const {mount} = browser();
+    const requests = [];
+    globalThis.fetch = async (path, options) => {
+      if (path === '/api/health') return Response.json({classifier: 'fixture', languages});
+      requests.push(options.method);
+      if (options.method === 'DELETE') return new Response(null, {status: 204});
+      if (options.method === 'GET') return Response.json({...question, language: 'fr'});
+      const {language} = JSON.parse(options.body);
+      assert.ok(languages.includes(language));
+      return Response.json({...intake, language, session_id: 'test'});
+    };
+    const session = mount();
+    await session.restore();
+    session.selectLanguage('ary');
+    assert.equal(session.state.language, 'ary');
+    assert.equal(session.state.view.language, 'fr');
+    assert.deepEqual(requests, ['POST']);
+    const reloaded = mount();
+    await reloaded.restore();
+    assert.equal(reloaded.state.language, 'ary');
+    assert.equal(reloaded.state.view.language, 'fr');
+    await reloaded.start();
+    assert.equal(reloaded.state.view.language, languages.includes('ary') ? 'ary' : 'fr');
+    assert.deepEqual(requests, ['POST', 'GET', 'DELETE', 'POST']);
+  }
+});
