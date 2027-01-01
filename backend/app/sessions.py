@@ -1,6 +1,7 @@
 """SQLite-backed session persistence with optimistic revisions and non-blocking turns."""
 
 import hashlib
+import re
 import secrets
 import sqlite3
 import time
@@ -90,8 +91,17 @@ class _Reservation:
     session: Session
 
 
+_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{43}$')
+
+
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def _require_token_hash(token: str) -> str:
+    if not _TOKEN_RE.fullmatch(token):
+        raise SessionError('session_not_found')
+    return _hash_token(token)
 
 
 class SessionService:
@@ -260,13 +270,13 @@ class SessionService:
         return CreatedSession(session_id=token, **view.model_dump())
 
     def get(self, token: str) -> SessionView:
-        token_hash = _hash_token(token)
+        token_hash = _require_token_hash(token)
         with self._tx() as cur:
             self._purge(cur, self.clock())
             return self._load(cur, token_hash).view
 
     def set_location(self, token: str, location: LocationInput) -> LocationView:
-        token_hash = _hash_token(token)
+        token_hash = _require_token_hash(token)
         with self._tx() as cur:
             now = self.clock()
             self._purge(cur, now)
@@ -285,14 +295,14 @@ class SessionService:
             return saved
 
     def get_location(self, token: str) -> LocationView:
-        token_hash = _hash_token(token)
+        token_hash = _require_token_hash(token)
         with self._tx() as cur:
             self._purge(cur, self.clock())
             raw = self._load(cur, token_hash).location_json
             return LocationView.model_validate_json(raw) if raw else unknown_location()
 
     def declare_gesture(self, token: str, gesture: GestureInput) -> DeclaredGesture:
-        token_hash = _hash_token(token)
+        token_hash = _require_token_hash(token)
         with self._tx() as cur:
             now = self.clock()
             self._purge(cur, now)
@@ -339,7 +349,7 @@ class SessionService:
             return declared
 
     def get_bilan(self, token: str) -> Bilan:
-        token_hash = _hash_token(token)
+        token_hash = _require_token_hash(token)
         with self._tx() as cur:
             now = self.clock()
             self._purge(cur, now)
@@ -351,12 +361,14 @@ class SessionService:
             return build_bilan(protocols, entry.session, location, gestures, now)
 
     def delete(self, token: str) -> None:
+        if not _TOKEN_RE.fullmatch(token):
+            return
         token_hash = _hash_token(token)
         with self._tx() as cur:
             cur.execute('DELETE FROM sessions WHERE token_hash = ?', (token_hash,))
 
     def _reserve(self, token: str, turn: Turn) -> _Reservation:
-        token_hash = _hash_token(token)
+        token_hash = _require_token_hash(token)
         reservation_id = secrets.token_hex(16)
         with self._tx() as cur:
             self._purge(cur, self.clock())
