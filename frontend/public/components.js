@@ -1,3 +1,6 @@
+import {useVoice, VoiceControls} from './voice.js';
+import {examples} from './i18n.js';
+
 const h = React.createElement;
 
 const paths = {
@@ -18,16 +21,12 @@ export function icon(name) {
     'aria-hidden': true}, h('path', {d: paths[name]}));
 }
 
-const labels = {
-  yes: 'Oui', no: 'Non', unknown: 'Je ne sais pas', next: 'Suite',
-  confirm: 'Confirmer', reject: 'Corriger', resume: 'Reprendre sans guidage professionnel',
-  operator: 'Un opérateur me guide', on_site: 'Les secours sont sur place', close: 'Terminer',
-};
+const answerOptions = ['yes', 'no', 'unknown', 'next', 'confirm', 'reject', 'resume'];
 
 // Maroc · Allo SAMU · https://sehati.gov.ma/numeros_utiles
 const SAMU = '141';
 
-export function Header({view, busy, start, send, pauseForCall, relayPending}) {
+export function Header({view, busy, start, send, pauseForCall, relayPending, t}) {
   const lastClick = React.useRef(-Infinity);
   function dial(event) {
     const now = performance.now();
@@ -46,71 +45,68 @@ export function Header({view, busy, start, send, pauseForCall, relayPending}) {
   }
   const change = view?.options.includes('change') && (view.revision > 0 || busy);
   return h('header', null, h('div', {className: 'toolbar'},
-    h('div', {className: 'brand'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
+    h('div', {className: 'brand', dir: 'ltr'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
       h('span', null, 'Secours', h('span', {className: 'accent'}, 'IA')),
-      h('small', {className: 'demo'}, 'Démo')),
-    view && h('button', {className: 'reset', disabled: !!busy, onClick: start, 'aria-label': 'Nouvelle session',
-      title: 'Nouvelle session'}, icon('reset'), h('span', null, 'Nouvelle session')),
+      h('small', {className: 'demo'}, t.demo)),
+    view && h('button', {className: 'reset', disabled: !!busy, onClick: start, 'aria-label': t.newSession,
+      title: t.newSession}, icon('reset'), h('span', null, t.newSession)),
     change && h('button', {className: 'change', disabled: busy === 'change' || relayPending,
-      onClick: () => send('change')}, icon('change'), 'La situation a changé'),
+      onClick: () => send('change')}, icon('change'), t.change),
     h('button', {className: 'call', onClick: dial,
-      'aria-label': 'SAMU ' + SAMU + ' (Maroc) · Ouvrir le composeur',
-      'aria-description': 'Numéro réel. Suspend le guidage et ouvre le composeur. À réserver aux urgences.'},
-      icon('phone'), h('span', null, 'SAMU ' + SAMU, h('small', null, 'Maroc · N° réel')))));
+      'aria-label': t.dial,
+      'aria-description': t.dialHint},
+      icon('phone'), h('span', null, 'SAMU ' + SAMU, h('small', null, t.realNumber)))));
 }
 
-export function DialerHelp() {
-  return h('p', {className: 'dialer-help'}, 'Si le composeur ne s’ouvre pas, composez le ' +
-    SAMU + ' sur un téléphone (SAMU Maroc). N’appelez pas pour un exercice.');
+export function DialerHelp({t}) {
+  return h('p', {className: 'dialer-help'}, t.dialHelp);
 }
 
-export function Footer({record}) {
+export function Footer({record, t}) {
   return h('footer', null,
-    h('p', null, 'Consignes non validées médicalement.'),
-    h('details', null, h('summary', null, 'À propos de SecoursIA'),
-      h('p', null, 'Exercice de premiers secours sur adulte. Le bouton SAMU ouvre le composeur avec un numéro réel. Vous décidez de lancer l’appel.'),
-      h('p', null, 'Maroc · SAMU ' + SAMU + ' · ',
-        h('a', {href: 'https://sehati.gov.ma/numeros_utiles', target: '_blank', rel: 'noreferrer'}, 'Source officielle Sehati')),
+    h('p', null, t.unvalidated),
+    h('details', null, h('summary', null, t.about),
+      h('p', null, t.aboutDemo),
+      h('p', null, t.morocco + ' · SAMU ' + SAMU + ' · ',
+        h('a', {href: 'https://sehati.gov.ma/numeros_utiles', target: '_blank', rel: 'noreferrer'}, t.source)),
       record && h('p', {className: 'reference'},
-        'Protocole ' + record.protocol_id + ' · Version ' + record.version + ' · Étape ' + record.node_id)));
+        t.protocol + ' ' + record.protocol_id + ' · ' + t.version + ' ' + record.version + ' · ' + t.step + ' ' + record.node_id)));
 }
 
-export function Current({view, synced, replies}) {
+export function Current({view, synced, replies, t}) {
   const {record, notice, pending, error} = view;
   const welcome = view.revision === 0;
   const last = replies.at(-1);
   return h('div', {className: 'current' + (welcome ? ' welcome' : '')},
     welcome && h('img', {className: 'kit', src: '/kit.svg', alt: '', width: 238, height: 144}),
-    last?.text && !pending && h('p', {className: 'reply'}, h('span', {className: 'sr-only'}, 'Vous · '), last.text),
-    synced && h('p', {className: 'notice'}, 'Session synchronisée. Vérifiez l’étape affichée avant de répondre.'),
+    last?.text && !pending && h('p', {className: 'reply'}, h('span', {className: 'sr-only'}, t.you + ' · '), h('bdi', null, last.text)),
+    synced && h('p', {className: 'notice'}, t.synced),
     record?.contact && h('div', null,
-      h('p', {className: 'contact'}, icon('phone'), record.contact),
-      h('small', {className: 'notice'}, 'Pour cet exercice, utilisez les choix de relais ci-dessous. Le bouton SAMU ouvre un numéro réel.')),
-    welcome && h('h1', null, 'Que se passe-t-il ?'),
-    notice && !pending && h(welcome || record ? 'p' : 'h1', {className: error ? 'error' : 'notice'}, notice),
-    record && h('h1', {className: 'instruction'}, record.text));
+      h('p', {className: 'contact', dir: 'auto', lang: record.language}, icon('phone'), record.contact),
+      h('small', {className: 'notice'}, t.demoHelp)),
+    welcome && h('h1', null, t.welcome),
+    notice && !pending && h(welcome || record ? 'p' : 'h1', {className: error ? 'error' : 'notice', dir: 'auto'}, t.translate(notice)),
+    record && h('h1', {className: 'instruction', lang: record.language, dir: 'auto'}, record.text));
 }
-
-const example = 'Un adulte saigne abondamment du bras';
 
 const handover = ['operator', 'on_site', 'close'];
 
 // Reste utilisable quand une réponse est en cours ou qu'un brouillon est saisi.
-export function Handover({view, send, relayPending}) {
+export function Handover({view, send, relayPending, t}) {
   const [closing, setClosing] = React.useState(false);
   const choices = handover.filter(action => view.options.includes(action));
   if (!choices.length || relayPending) return null;
-  return h('section', {className: 'handover', 'aria-label': 'Relais professionnel'},
-    h('p', null, 'Relais professionnel ou fin de l’assistance'),
+  return h('section', {className: 'handover', 'aria-label': t.relay},
+    h('p', null, t.relayOptions),
     h('div', {className: 'tools'},
       choices.map(action => h('button', {key: action, onClick: () => {
         if (action === 'close' && !closing) setClosing(true);
         else send(action);
-      }}, action === 'close' && closing ? 'Confirmer la clôture' : labels[action])),
-      closing && h('button', {onClick: () => setClosing(false)}, 'Annuler la clôture')));
+      }}, action === 'close' && closing ? t.closeConfirm : t[action])),
+      closing && h('button', {onClick: () => setClosing(false)}, t.closeCancel)));
 }
 
-export function Gesture({declareGesture, view, writing, onWriting}) {
+export function Gesture({declareGesture, view, writing, onWriting, t}) {
   const [status, setStatus] = React.useState('');
   async function confirm() {
     onWriting(true);
@@ -125,20 +121,27 @@ export function Gesture({declareGesture, view, writing, onWriting}) {
     }
   }
   return h('div', {className: 'gesture'},
-    status === 'saved' ? h('p', {role: 'status'}, 'Geste déclaré dans le bilan.') :
-    status === 'uncertain' ? h('p', {role: 'alert'}, 'Enregistrement non confirmé. Vérifiez le bilan.') :
+    status === 'saved' ? h('p', {role: 'status'}, t.gestureSaved) :
+    status === 'uncertain' ? h('p', {role: 'alert'}, t.gestureUncertain) :
     h('div', {className: 'tools'}, status === 'confirm' ? h(React.Fragment, null,
-      h('button', {disabled: writing, onClick: confirm}, 'Je confirme avoir effectué ce geste'),
-      h('button', {disabled: writing, onClick: () => setStatus('')}, 'Annuler la déclaration')) :
-      h('button', {disabled: writing, onClick: () => setStatus('confirm')}, 'Déclarer ce geste dans le bilan')));
+      h('button', {disabled: writing, onClick: confirm}, t.gestureConfirm),
+      h('button', {disabled: writing, onClick: () => setStatus('')}, t.gestureCancel)) :
+      h('button', {disabled: writing, onClick: () => setStatus('confirm')}, t.gesture)));
 }
 
-export function Responses({view, health, send}) {
+export function Responses({view, health, send, t, mode}) {
   const [text, setText] = React.useState('');
   const field = React.useRef(null);
-  const actions = view.options.filter(action => labels[action] && (view.paused || !handover.includes(action)));
+  const voice = useVoice({view, health, t, setText, field, mode});
+  function edit(value) {
+    voice.cancel();
+    setText(value);
+  }
+  const actions = view.options.filter(action => answerOptions.includes(action) || (view.paused && handover.includes(action)));
   const reportOnly = view.pending || view.record?.kind === 'instruction';
   const intake = view.node === 'intake';
+  const sessionLanguage = view.language || 'fr';
+  const sample = Object.hasOwn(examples, sessionLanguage) ? examples[sessionLanguage] : null;
   const message = text.trim();
   function submit(event) {
     event.preventDefault();
@@ -150,33 +153,34 @@ export function Responses({view, health, send}) {
       actions.map(action => h('button', {
         key: action, disabled: !!message, onClick: () => send(action),
         className: ['resume', 'confirm', 'next'].includes(action) ? 'primary' : '',
-      }, action === 'confirm' ? 'Confirmer « ' + labels[view.pending] + ' »' : labels[action],
+      }, action === 'confirm' ? t.confirm + ' « ' + t[view.pending] + ' »' : t[action],
       action === 'next' && icon('arrow')))),
     view.options.includes('message') && h('form', {onSubmit: submit},
-      reportOnly && h('p', {id: 'hint'}, 'Un nouveau message interrompt cette étape.'),
+      reportOnly && h('p', {id: 'hint'}, t.interrupts),
       h('div', {className: 'composer'},
         h('textarea', {
-          ref: field, 'aria-label': 'Message', 'aria-describedby': reportOnly ? 'hint privacy' : 'privacy',
-          value: text, maxLength: 500, autoComplete: 'off', rows: 1,
-          placeholder: intake ? 'Décrivez la situation…' : reportOnly ? 'Signaler un changement…' : 'Votre réponse…',
-          onChange: e => setText(e.target.value),
+          ref: field, 'aria-label': t.message, 'aria-describedby': reportOnly ? 'hint privacy' : 'privacy',
+          value: text, dir: 'auto', maxLength: 500, autoComplete: 'off', rows: 1,
+          placeholder: intake ? t.describe : reportOnly ? t.reportChange : t.answer,
+          onChange: e => edit(e.target.value),
           onKeyDown: e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
           },
         }),
-        h('button', {className: 'primary', type: 'submit', 'aria-label': 'Envoyer', disabled: !message},
-          h('span', null, 'Envoyer'), icon('send'))),
+        h('button', {className: 'primary', type: 'submit', 'aria-label': t.send, disabled: !message},
+          h('span', null, t.send), icon('send'))),
       h('div', {className: 'form-note'},
-        h('small', {id: 'privacy'}, health?.classifier === 'groq' && 'Vos messages sont envoyés à Groq. ',
-          'Ne saisissez aucune donnée personnelle.'),
+        h('small', {id: 'privacy'}, health?.classifier === 'groq' && t.cloud + ' ',
+          t.privacy),
         text.length >= 450 && h('small', null, text.length + ' / 500')),
-      intake && !message && h('button', {type: 'button', className: 'example',
-        onClick: () => { setText(example); field.current.focus(); }},
-        icon('example'), 'Essayer un exemple')));
+      h(VoiceControls, {voice, t, draft: !!text}),
+      intake && !message && sample && h('button', {type: 'button', className: 'example',
+        onClick: () => { edit(sample); field.current.focus(); }},
+        icon('example'), t.example)));
 }
 
-export function Recent({replies}) {
+export function Recent({replies, t}) {
   if (replies.length < 2) return null;
-  return h('details', {className: 'recent'}, h('summary', null, 'Réponses précédentes'),
-    h('ol', null, replies.map((reply, i) => h('li', {key: i}, reply.text || labels[reply.action]))));
+  return h('details', {className: 'recent'}, h('summary', null, t.history),
+    h('ol', null, replies.map((reply, i) => h('li', {key: i, dir: 'auto'}, reply.text || t[reply.action]))));
 }

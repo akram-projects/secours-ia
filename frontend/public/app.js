@@ -2,10 +2,12 @@ import {useSession} from './useSession.js';
 import {Header, Current, Responses, Recent, Footer, DialerHelp, Handover, Gesture, icon} from './components.js';
 import {LocationForm} from './location.js';
 import {Bilan} from './bilan.js';
+import {languages} from './i18n.js';
+import {useVoiceMode} from './voice.js';
 
 const h = React.createElement;
 
-function Resources({view, restored, getLocation, saveLocation, getBilan, writingGesture, refreshId, refresh}) {
+function Resources({view, restored, getLocation, saveLocation, getBilan, writingGesture, refreshId, refresh, t}) {
   const [locationOpen, setLocationOpen] = React.useState(false);
   const [bilanOpen, setBilanOpen] = React.useState(false);
   const [locationStamp, setLocationStamp] = React.useState(null);
@@ -19,28 +21,46 @@ function Resources({view, restored, getLocation, saveLocation, getBilan, writing
   }
 
   return h('div', {className: 'resources'},
-    panel('location', 'pin', 'Lieu de l’incident', locationOpen, setLocationOpen,
-      h(LocationForm, {open: locationOpen, closed: view.relay === 'closed', restored,
+    panel('location', 'pin', t.locationPanel, locationOpen, setLocationOpen,
+      h(LocationForm, {t, open: locationOpen, closed: view.relay === 'closed', restored,
         getLocation, saveLocation, onRead: setLocationStamp, saving: writing,
         onWriting: active => {
           setWriting(active);
           if (!active) refresh();
         }})),
-    panel('report', 'report', 'Bilan pour les secours', bilanOpen, setBilanOpen,
-      bilanOpen && (writing || writingGesture ? h('p', {role: 'status'}, 'Mise à jour du bilan…') :
-        h(Bilan, {key: [view.revision, restored, refreshId, locationStamp].join('-'), getBilan, refresh}))));
+    panel('report', 'report', t.reportPanel, bilanOpen, setBilanOpen,
+      bilanOpen && (writing || writingGesture ? h('p', {role: 'status'}, t.updating) :
+        h(Bilan, {t, key: [view.revision, restored, refreshId, locationStamp].join('-'), getBilan, refresh}))));
+}
+
+function Language({t, selectLanguage, health, view}) {
+  const language = view?.language || 'fr';
+  return h('div', {className: 'languages'},
+    h('label', null, t.language,
+      h('select', {value: t.languageCode, onChange: e => selectLanguage(e.target.value)},
+        Object.entries(languages).map(([code, name]) =>
+          h('option', {key: code, value: code, lang: code}, name)))),
+    view && language !== t.languageCode && h('p', {role: 'status'}, t.useLanguage, ' · ',
+      h('bdi', {lang: language}, languages[language]),
+      health?.languages?.includes(t.languageCode) && ' · ' + t.nextLanguage));
 }
 
 function App() {
   const session = useSession();
+  React.useLayoutEffect(() => {
+    document.documentElement.lang = session.t.languageCode;
+    document.documentElement.dir = session.t.languageCode === 'fr' ? 'ltr' : 'rtl';
+    document.title = 'SecoursIA | ' + session.t.demo;
+  }, [session.t]);
   return h(SessionUI, {...session, key: session.sessionKey});
 }
 
 function SessionUI(session) {
+  const mode = useVoiceMode(session);
   const [writingGesture, setWritingGesture] = React.useState(false);
   const [refreshId, setRefreshId] = React.useState(0);
   const refresh = () => setRefreshId(id => id + 1);
-  const {view, busy, error, replies, restore} = session;
+  const {view, busy, error, replies, restore, t} = session;
   const current = React.useRef(null);
 
   React.useEffect(() => {
@@ -53,26 +73,27 @@ function SessionUI(session) {
   return h(React.Fragment, null,
     h(Header, session),
     h('main', null,
-      h('section', {className: 'panel', 'aria-label': 'Conversation'},
+      h(Language, session),
+      h('section', {className: 'panel', 'aria-label': t.conversation},
         h('div', {ref: current, tabIndex: -1, 'aria-live': 'polite', 'aria-atomic': true},
-          busy && h('p', {className: 'loading'}, session.relayPending ? 'Guidage suspendu. Synchronisation…'
-            : busy === 'start' ? 'Connexion…' : 'Traitement…'),
-          error && h('p', {className: 'error', role: 'alert'}, error),
+          busy && h('p', {className: 'loading'}, session.relayPending ? t.syncing
+            : busy === 'start' ? t.connecting : t.processing),
+          error && h('p', {className: 'error', role: 'alert'}, t.translate(error)),
           !busy && view && h(Current, session),
-          (session.callPending || view?.relay === 'call') && h(DialerHelp)),
-        error && h('button', {className: 'primary', onClick: restore}, 'Réessayer'),
+          (session.callPending || view?.relay === 'call') && h(DialerHelp, {t})),
+        error && h('button', {className: 'primary', onClick: restore}, t.retry),
         !busy && view?.record?.kind === 'instruction' && h(Gesture, {
-          key: 'gesture-' + view.revision, view, declareGesture: session.declareGesture,
+          key: 'gesture-' + view.revision, view, t, declareGesture: session.declareGesture,
           writing: writingGesture, onWriting: active => {
             setWritingGesture(active);
             if (!active) refresh();
           },
         }),
-        !busy && view && h(Responses, {...session, key: view.revision}),
+        !busy && view && h(Responses, {...session, mode, key: view.revision}),
         view && !view.paused && h(Handover, {...session, key: 'relay-' + view.revision}),
-        !busy && view && h(Recent, {replies})),
+        !busy && view && h(Recent, {replies, t})),
       view && h(Resources, {...session, writingGesture, refreshId, refresh})),
-    h(Footer, {record: busy ? null : view?.record}));
+    h(Footer, {t, record: busy ? null : view?.record}));
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));

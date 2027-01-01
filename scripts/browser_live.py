@@ -371,6 +371,145 @@ def exercise_pwa(page):
     expect(page.get_by_text('Démo', exact=True)).to_be_visible()
 
 
+def exercise_voice(page):
+    """Simulate S3-03, the microphone and the player without accessing real devices."""
+    def button(text):
+        return page.get_by_role('button', name=text, exact=True)
+
+    page.add_init_script("""
+        window.tracks = 0;
+        window.turns = 0;
+        window.deny = true;
+        window.players = [];
+        window.AudioContext = window.webkitAudioContext = undefined;
+        window.Audio = class {
+            constructor() { window.players.push(this); }
+            play() {
+                if (window.tracks) throw new Error('Le micro est encore actif');
+                this.playing = true;
+                this.finish = this.onended;
+                this.onplaying();
+                return Promise.resolve();
+            }
+            pause() { this.playing = false; }
+            removeAttribute(key) { delete this[key]; }
+            load() {}
+        };
+        Object.defineProperty(navigator, 'mediaDevices', {value: {
+            async getUserMedia() {
+                if (window.deny) throw new DOMException('', 'NotAllowedError');
+                window.tracks++;
+                return {getTracks: () => [{stop() { window.tracks--; }}]};
+            },
+        }});
+        window.MediaRecorder = class {
+            mimeType = 'audio/webm';
+            start() { this.state = 'recording'; }
+            stop() {
+                this.state = 'inactive';
+                this.ondataavailable?.({data: new Blob(['test'])});
+                queueMicrotask(() => this.onstop?.());
+            }
+        };
+        const original = window.fetch;
+        window.fetch = async (path, options) => {
+            if (path === '/api/health') {
+                const health = await (await original(path, options)).json();
+                return Response.json({...health, transcription: true});
+            }
+            if (path === '/api/transcriptions') {
+                window.spoken = options.body.get('language');
+                return Response.json({text: 'Description à corriger'});
+            }
+            if (path.endsWith('/turn')) window.turns++;
+            return original(path, options);
+        };
+    """)
+    page.reload()
+    button('Nouvelle session').click()
+    message = page.get_by_label('Message', exact=True)
+    expect(message).to_be_enabled()
+    lang = page.get_by_role('combobox')
+    message.fill('Exercice')
+    for code in ['ar', 'ary', 'fr']:
+        lang.select_option(code)
+        expect(page.locator('html')).to_have_attribute('lang', code)
+        expect(page.locator('html')).to_have_attribute('dir', 'ltr' if code == 'fr' else 'rtl')
+        expect(page.locator('.composer textarea')).to_have_value('Exercice')
+    message.fill('')
+    button('Dicter une réponse').click()
+    expect(page.get_by_text('Accès au microphone refusé.', exact=False)).to_be_visible()
+    expect(message).to_be_enabled()
+    page.evaluate('window.deny = false')
+    button('Dicter une réponse').click()
+    button('Arrêter et transcrire').click()
+    expect(message).to_have_value('Description à corriger')
+    assert page.evaluate("spoken === 'fr' && !tracks && !turns")
+    message.fill(DESCRIPTION)
+    button('Envoyer').click()
+    expect(page.locator('.instruction')).to_be_visible()
+    button('Dicter une réponse').click()
+    button(CALL).click()
+    expect(button(RESUME)).to_be_enabled()
+    assert page.evaluate('!tracks && dials.length === 1')
+
+    # Fichiers fictifs dans la page de test uniquement. Aucun chargement de son.
+    page.evaluate("""async () => {
+        const {recordings} = await import('/audio-manifest.js');
+        recordings.length = 0;
+        for (const node_id of ['scene', 'adult']) {
+            recordings.push({protocol_id: 'bleeding_adult_simple', version: '0.2-demo',
+                             language: 'fr', node_id, file: node_id + '.mp3'});
+        }
+    }""")
+    button(RESUME).click()
+    message.fill(DESCRIPTION)
+    button('Envoyer').click()
+    expect(page.locator('.instruction')).to_be_visible()
+    button('Activer le mode vocal').click()
+    page.wait_for_function("players[0]?.src === '/audio/scene.mp3'")
+    button('Oui').click()
+    page.wait_for_function("players[1]?.src === '/audio/adult.mp3'")
+    page.evaluate('players[0].finish()')
+    assert page.evaluate('!tracks && !players[0].playing && players[1].playing')
+    page.evaluate('players[1].finish()')
+    expect(button('Arrêter et transcrire')).to_be_enabled()
+    assert page.evaluate('tracks === 1')
+    button('Répéter la fiche').click()
+    page.wait_for_function('!tracks && players[2]?.playing')
+    button('Un opérateur me guide').click()
+    expect(button(RESUME)).to_be_enabled()
+    page.evaluate('players[2].finish()')
+    assert page.evaluate('!tracks && !players[2].playing && dials.length === 1')
+    button(RESUME).click()
+    expect(button('Activer le mode vocal')).to_be_enabled()
+    assert page.evaluate('!tracks')
+
+    # Vérifier une nouvelle session arabe puis darija : exemple localisé et langue envoyée.
+    for code, expected_example in [
+        ('ar', 'نزيف شديد عند شخص بالغ'),
+        ('ary', 'واحد راشد كينزف بزاف'),
+    ]:
+        page.evaluate('window.spoken = null; window.turns = 0;')
+        lang.select_option(code)
+        expect(page.locator('html')).to_have_attribute('lang', code)
+        expect(page.locator('html')).to_have_attribute('dir', 'rtl')
+        new_label = 'جلسة جديدة'
+        button(new_label).click()
+        textbox = page.locator('.composer textarea')
+        expect(textbox).to_be_enabled()
+        page.locator('button.example').click()
+        expect(textbox).to_have_value(expected_example)
+        assert page.evaluate('window.turns === 0')
+        textbox.fill('')
+        mic_label = 'إملاء إجابة' if code == 'ar' else 'جاوب بالصوت'
+        stop_label = 'إيقاف وتحويل إلى نص' if code == 'ar' else 'حبس وحوّل الكلام لنص'
+        button(mic_label).click()
+        button(stop_label).click()
+        expect(textbox).to_have_value('Description à corriger')
+        assert page.evaluate('code => window.spoken === code && !window.tracks && !window.turns', code)
+
+
 def main():
     env = {
         **os.environ,
@@ -433,6 +572,7 @@ def main():
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 exercise(page)
                 exercise_pwa(page)
+                exercise_voice(page)
                 assert not errors, errors
                 browser.close()
             print(

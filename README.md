@@ -1,6 +1,6 @@
 # SecoursIA
 
-SecoursIA est une application web de simulation de premiers secours développée par l’équipe 18. Vous décrivez une situation fictive en français et suivez un parcours pour adulte (hémorragie, suspicion d’arrêt cardiaque ou étouffement).
+SecoursIA est une application web de simulation de premiers secours développée par l’équipe 18. Vous décrivez une situation fictive en français, en arabe standard ou en darija marocaine et suivez un parcours pour adulte (hémorragie, suspicion d’arrêt cardiaque ou étouffement).
 
 > **Exercice fictif uniquement.** Les consignes ne sont pas validées médicalement. N’utilisez pas de données personnelles. Le bouton **SAMU 141** ouvre le composeur avec un numéro réel. Ne lancez aucun appel pour un exercice.
 
@@ -21,15 +21,29 @@ Si un tiers a déjà appelé, utilisez directement **Un opérateur me guide** ou
 
 Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** supprime la précédente, y compris son bilan. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
 
-## Langues disponibles dans l’API
+## Interface, langues et dictée
 
-Le backend propose les catalogues français (`fr`), arabe standard (`ar`) et darija marocaine (`ary`). Les traductions sont des brouillons de simulation, non relus ni validés médicalement ; elles doivent être revues par des personnes compétentes avant tout usage. Le sélecteur de langue et la traduction de l’interface restent hors de ce périmètre.
+Le sélecteur propose le français (`fr`), l’arabe standard (`ar`) et la darija marocaine (`ary`), avec passage automatique en lecture de droite à gauche (RTL) pour l’arabe et la darija. L’interface et les libellés du bilan changent de langue immédiatement et le choix est conservé dans l’onglet. Les fiches, les questions d’origine, les gestes déclarés et les saisies du témoin conservent leur texte exact. Les traductions de l’interface et des protocoles sont des brouillons de simulation, non relus ni validés médicalement ; elles doivent être revues par des personnes compétentes avant tout usage.
 
-Le champ `languages` de `GET /api/health` indique les langues effectivement activées. `POST /api/sessions` accepte un corps facultatif comme `{"language":"ar"}` ; sans ce champ, la session utilise le français. Une langue indisponible est refusée avec le statut HTTP 422. Une langue n’est activée qu’avec les trois protocoles et son classificateur dédié ; les fiches gardent les identifiants, versions, sources et transitions du français.
+**Langues disponibles et session.** Le backend fournit les catalogues français (`fr`), arabe standard (`ar`) et darija marocaine (`ary`). Le champ `languages` de `GET /api/health` indique les langues effectivement activées : une langue n’est activée qu’avec les trois protocoles et son classificateur dédié. Les fiches conservent les identifiants, versions, sources et transitions du français.
 
-Avec `CLASSIFIER=fixture`, des formulations fictives limitées en français, arabe et darija permettent un essai local sans transmettre de texte à un fournisseur. Ce classificateur de démonstration ne comprend pas librement ces langues. Avec `CLASSIFIER=groq`, le texte fictif est envoyé à Groq si l’autorisation explicite correspondante est activée ; ses résultats ne constituent pas une validation linguistique ou médicale.
+La session en cours garde sa langue jusqu’à la création d’une nouvelle session. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. À la création d’une session, le client envoie à `POST /api/sessions` la langue sélectionnée si elle figure dans `languages` de `GET /api/health`, sinon le français. L’API accepte par exemple `{"language":"ar"}`. En l’absence de langue, les nouvelles sessions et les anciennes sessions SQLite utilisent le français. Une demande explicite pour une langue indisponible reçoit le statut HTTP 422. La langue est conservée avec la session et les références des fiches du bilan.
 
-La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. La capture au micro et la lecture des consignes sont livrées séparément dans S3-01 et S3-02.
+Avec `CLASSIFIER=fixture`, des formulations fictives limitées en français, arabe et darija permettent un essai local sans transmettre de texte à un fournisseur. Ce classificateur de démonstration ne comprend pas librement ces langues. Avec `CLASSIFIER=groq`, le texte fictif est envoyé à Groq uniquement si l’autorisation explicite correspondante (`ALLOW_SYNTHETIC_CLOUD=1`) est activée ; ses résultats ne constituent pas une validation linguistique ou médicale.
+
+**Dictée.** Lorsque le service de transcription est disponible (`GET /api/health` annonce `transcription: true`), choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
+
+Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
+
+## Lecture et interruptions · S3-02
+
+**Activer le mode vocal** permet de dicter la description initiale et de lire les questions et les consignes disponibles. Le micro peut s’ouvrir après la fin d’une question. Une consigne, une confirmation en attente ou un échec de lecture ne déclenchent aucune écoute automatique. **Répéter la fiche** interrompt le micro avant la lecture. La dictée manuelle reste possible lorsque le service de transcription est disponible.
+
+La détection de fin de parole analyse le niveau sonore dans le navigateur. Après environ 1,1 seconde de silence suivant la parole, le brouillon est demandé au service de transcription. Une absence de parole détectée pendant 6 secondes annule la capture. Si l’analyse audio est indisponible, utilisez **Arrêter et transcrire**. Ces seuils restent à éprouver sur téléphone et en milieu bruyant.
+
+Un changement d’étape annule les opérations précédentes. L’appel, le relais, la clôture, le changement de langue et le passage en arrière-plan coupent le son et désactivent le mode vocal. La reprise est volontaire. Aucun enregistrement de l’utilisateur n’est mis en cache.
+
+**Enregistrements S3-08.** La branche S3-02 fournit un manifeste vide dans `frontend/public/audio-manifest.js`. Sur la branche qui contient aussi les enregistrements et le script S3-08, exécutez `python scripts/audio_manifest.py --write` depuis la racine après chaque modification du catalogue audio. Conservez le manifeste généré avec les enregistrements correspondants. Chaque entrée de `recordings` doit associer exactement `protocol_id`, `version`, `language` et `node_id` à un champ `file` relatif au dossier `frontend/public/audio/`. La disponibilité dépend de la langue de la session. Une fiche sans correspondance unique reste lisible à l’écran et ne déclenche aucune écoute automatique. Aucun fichier de remplacement n’est généré. Les tests injectent des références fictives et simulent le lecteur.
 
 ## Démarrer avec Docker Compose
 
