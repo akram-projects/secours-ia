@@ -9,3 +9,4 @@ backend/data/whisper/
 *.db
 *.db-wal
 *.db-shm
+audio_lines.csv
