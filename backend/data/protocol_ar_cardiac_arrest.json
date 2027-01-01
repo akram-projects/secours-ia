@@ -1,7 +1,7 @@
 {
   "emergency": "cardiac_arrest",
   "id": "cardiac_arrest_adult_simple",
-  "version": "0.2-demo",
+  "version": "0.2.1-demo",
   "language": "ar",
   "approval": "draft_simulation_only",
   "source": "https://www.resuscitationjournal.com/article/S0300-9572(25)00283-7/fulltext",

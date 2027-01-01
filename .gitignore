@@ -13,3 +13,4 @@ nginx/certs/*.crt
 nginx/certs/*.key
 nginx/certs/*.pem
 nginx/certs/*.srl
+audio_lines.csv

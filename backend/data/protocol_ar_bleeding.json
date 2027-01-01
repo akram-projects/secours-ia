@@ -1,6 +1,6 @@
 {
   "id": "bleeding_adult_simple",
-  "version": "0.2-demo",
+  "version": "0.2.1-demo",
   "language": "ar",
   "approval": "draft_simulation_only",
   "source": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
@@ -12,12 +12,12 @@
     "max_clarifications": 1
   },
   "nodes": {
-    "scene": {"kind":"question","text":"هل المكان آمن بالنسبة إليك؟","contact":"في هذه المحاكاة، اتصل بخدمات الطوارئ الآن.","yes":"adult","no":"refer","unknown":"scene"},
+    "scene": {"kind":"question","text":"هل المكان آمن بالنسبة إليك؟","contact":"في هذه الحالة، اتصل بخدمات الطوارئ الآن.","yes":"adult","no":"refer","unknown":"scene"},
     "adult": {"kind":"question","text":"هل الشخص بالغ؟","yes":"breathing","no":"refer","unknown":"adult"},
     "breathing": {"kind":"question","text":"هل الشخص واعٍ ويتنفس بشكل طبيعي؟","yes":"wound","no":"refer","unknown":"breathing"},
     "wound": {"kind":"question","text":"هل النزيف الخارجي شديد وواضح ويمكن الوصول إليه؟","yes":"object","no":"refer","unknown":"wound"},
     "object": {"kind":"question","text":"هل تؤكد عدم وجود جسم مغروس في الجرح؟","yes":"pressure","no":"refer","unknown":"object"},
-    "pressure": {"kind":"instruction","text":"في هذه المحاكاة، اضغط مباشرة وبثبات على الجرح باستخدام قطعة قماش نظيفة إن توفرت.","next":"maintain"},
+    "pressure": {"kind":"instruction","text":"في هذه الحالة، اضغط مباشرة وبثبات على الجرح باستخدام قطعة قماش نظيفة إن توفرت.","next":"maintain"},
     "maintain": {"kind":"instruction","text":"واصل الضغط واتبع تعليمات خدمات الطوارئ.","next":"monitor"},
     "monitor": {"kind":"question","text":"هل ما زال الشخص واعياً ويتنفس بشكل طبيعي؟","yes":"maintain","no":"refer","unknown":"refer"},
     "refer": {"kind":"terminal","text":"الحالة غير مشمولة أو غير واضحة. اتصل بخدمات الطوارئ واتبع تعليماتهم. لن تُعرض خطوات إضافية."}

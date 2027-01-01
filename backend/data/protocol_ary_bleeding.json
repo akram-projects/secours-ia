@@ -1,6 +1,6 @@
 {
   "id": "bleeding_adult_simple",
-  "version": "0.2-demo",
+  "version": "0.2.1-demo",
   "language": "ary",
   "approval": "draft_simulation_only",
   "source": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
@@ -12,14 +12,14 @@
     "max_clarifications": 1
   },
   "nodes": {
-    "scene": {"kind":"question","text":"واش البلاصة آمنة ليك؟","contact":"فهاد المحاكاة، عيط للإسعاف دابا.","yes":"adult","no":"refer","unknown":"scene"},
+    "scene": {"kind":"question","text":"واش البلاصة آمنة ليك؟","contact":"فهاد الحالة، عيط للإسعاف دابا.","yes":"adult","no":"refer","unknown":"scene"},
     "adult": {"kind":"question","text":"واش الشخص راشد؟","yes":"breathing","no":"refer","unknown":"adult"},
     "breathing": {"kind":"question","text":"واش الشخص واعي وكيتنفس عادي؟","yes":"wound","no":"refer","unknown":"breathing"},
     "wound": {"kind":"question","text":"واش النزيف الخارجي قوي وباين وتقدر توصل ليه؟","yes":"object","no":"refer","unknown":"wound"},
-    "object": {"kind":"question","text":"واش كتأكد بلي ما كاين حتى شي جسم مغروس فالجرح؟","yes":"pressure","no":"refer","unknown":"object"},
-    "pressure": {"kind":"instruction","text":"فهاد المحاكاة، ضغط مباشرة وبقوة على الجرح بثوب نقي إلا كان متوفر.","next":"maintain"},
+    "object": {"kind":"question","text":"واش كتأكد بلي ما كاين حتى شي حاجة مغروسة فالجرح؟","yes":"pressure","no":"refer","unknown":"object"},
+    "pressure": {"kind":"instruction","text":"فهاد الحالة، ضغط مباشرة وبقوة على الجرح بثوب نقي إلا كان متوفر.","next":"maintain"},
     "maintain": {"kind":"instruction","text":"بقا ضاغط على الجرح وتبع تعليمات الإسعاف.","next":"monitor"},
     "monitor": {"kind":"question","text":"واش الشخص مازال واعي وكيتنفس عادي؟","yes":"maintain","no":"refer","unknown":"refer"},
-    "refer": {"kind":"terminal","text":"الحالة ما داخلاش فهاد المسار ولا ما واضحةش. عيط للإسعاف وتبع تعليماتهم. ما غاديش نعطيك خطوات أخرى."}
+    "refer": {"kind":"terminal","text":"الحالة ما داخلاش فهاد المسار ولا ما واضحاش. عيط للإسعاف وتبع تعليماتهم. ما غاديش نعطيك خطوات أخرى."}
   }
 }

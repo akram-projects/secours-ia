@@ -1,7 +1,7 @@
 {
   "emergency": "cardiac_arrest",
   "id": "cardiac_arrest_adult_simple",
-  "version": "0.2-demo",
+  "version": "0.2.1-demo",
   "language": "ary",
   "approval": "draft_simulation_only",
   "source": "https://www.resuscitationjournal.com/article/S0300-9572(25)00283-7/fulltext",
@@ -22,6 +22,6 @@
     "cpr_monitor": {"kind":"question","text":"واش الشخص ولا كيتنفس عادي وكيرد دابا؟","yes":"recovery","no":"cpr_continue","unknown":"refer"},
     "cpr_continue": {"kind":"instruction","text":"محاكاة: كمل الإنعاش بلا توقف وتبع دابا تعليمات موظف الإسعاف ولا المهنيين.","next":"cpr_monitor"},
     "recovery": {"kind":"terminal","text":"إلا ولا الشخص كيتنفس عادي وكيرد، وقف هاد المسار وخلي المهنيين يتكلفو بالرعاية. ما تخليهش بوحدو وانت كتسنى."},
-    "refer": {"kind":"terminal","text":"الحالة ما داخلاش فهاد المسار ولا ما واضحةش. عيط للإسعاف وتبع تعليماتهم. ما غاديش نعطيك خطوات أخرى."}
+    "refer": {"kind":"terminal","text":"الحالة ما داخلاش فهاد المسار ولا ما واضحاش. عيط للإسعاف وتبع تعليماتهم. ما غاديش نعطيك خطوات أخرى."}
   }
 }

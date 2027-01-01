@@ -1,7 +1,7 @@
 {
   "emergency": "choking",
   "id": "choking_adult_simple",
-  "version": "0.3-demo",
+  "version": "0.3.1-demo",
   "language": "fr",
   "approval": "draft_simulation_only",
   "source": "https://www.erc.edu/media/i2vllpae/gl2025-12-faid-e.pdf#page=6",
