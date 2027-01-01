@@ -48,7 +48,7 @@ def isolated_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     [
         ('fr', 'Un adulte saigne abondamment du bras'),
         ('ar', 'شخص بالغ ينزف بشدة من الذراع'),
-        ('ary', 'واحد السيد كينزف بزاف من يدو'),
+        ('ary', 'واحد راشد كينزف بزاف من يدو'),
     ],
 )
 def test_transcribe_languages_and_workflow_separation(
@@ -56,6 +56,10 @@ def test_transcribe_languages_and_workflow_separation(
 ):
     wav = make_wav_bytes()
     with TestClient(create_app(Settings())) as client:
+        assert client.get('/api/health').json()['transcription'] is False
+        session = client.post('/api/sessions', json={'language': language}).json()
+        session_path = f"/api/sessions/{session['session_id']}"
+
         response = client.post(
             '/api/transcriptions',
             files={'audio': ('clip.wav', wav, 'audio/wav')},
@@ -78,15 +82,24 @@ def test_transcribe_languages_and_workflow_separation(
         }
         assert list(isolated_tmp.iterdir()) == []
 
-        # Existing workflow still performs classification separately.
-        session = client.post('/api/sessions', json={'language': language}).json()
-        if language == 'fr':
-            turn = client.post(
-                f"/api/sessions/{session['session_id']}/turn",
-                json={'revision': 0, 'action': 'message', 'text': payload['text']},
-            )
-            assert turn.status_code == 200
-            assert turn.json()['incident'] == 'bleeding'
+        # Transcription alone must leave the session completely unchanged.
+        unchanged = client.get(session_path).json()
+        assert unchanged['revision'] == 0
+        assert unchanged['node'] == 'intake'
+        assert unchanged['incident'] is None
+        assert unchanged['record'] is None
+
+        # Existing workflow still performs classification separately on explicit submission.
+        turn = client.post(
+            f'{session_path}/turn',
+            json={'revision': 0, 'action': 'message', 'text': payload['text']},
+        )
+        assert turn.status_code == 200
+        body = turn.json()
+        assert body['incident'] == 'bleeding'
+        assert body['node'] == 'scene'
+        assert body['revision'] == 1
+        assert body['record']['language'] == language
 
 
 @pytest.mark.parametrize(

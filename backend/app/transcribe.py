@@ -103,7 +103,7 @@ class FixtureTranscriber:
     DEFAULT_TEXTS: dict[Language, str] = {
         'fr': 'Un adulte saigne abondamment du bras',
         'ar': 'شخص بالغ ينزف بشدة من الذراع',
-        'ary': 'واحد السيد كينزف بزاف من يدو',
+        'ary': 'واحد راشد كينزف بزاف من يدو',
     }
 
     def __init__(self, texts: dict[Language, str] | None = None) -> None:

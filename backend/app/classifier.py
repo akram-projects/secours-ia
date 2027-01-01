@@ -50,8 +50,13 @@ def parse(raw: str, stage: str) -> Label:
 
 def norm(text: str) -> str:
     decomposed = unicodedata.normalize('NFD', text.casefold())
-    plain = ''.join(c for c in decomposed if unicodedata.category(c) != 'Mn')
+    plain = ''.join(c for c in decomposed if unicodedata.category(c) != 'Mn' and c != '\u0640')
     return ' '.join(re.findall(r'[^\W_]+', plain))
+
+
+def _strip_marks(text: str) -> str:
+    decomposed = unicodedata.normalize('NFD', text.casefold())
+    return ''.join(c for c in decomposed if unicodedata.category(c) != 'Mn' and c != '\u0640')
 
 
 # Only explicit French answers that repeat the current question. A different
@@ -113,13 +118,241 @@ COMPATIBLE: dict[str, set[str]] = {
 }
 
 
-def signals(text: str) -> set[str]:
+_LOCALIZED_YES: dict[Language, set[str]] = {
+    'ar': {'نعم', 'اجل', 'نعم بالتاكيد', 'بالتاكيد'},
+    'ary': {'نعم', 'اه', 'ايوا', 'واخا', 'ايه'},
+}
+_LOCALIZED_NO: dict[Language, set[str]] = {
+    'ar': {'لا', 'كلا', 'ابدا', 'ليس كذلك'},
+    'ary': {'لا', 'ماشي', 'لالا'},
+}
+_LOCALIZED_YES_TOKENS: dict[Language, set[str]] = {
+    'ar': {'نعم', 'اجل', 'بالتاكيد'},
+    'ary': {'نعم', 'اه', 'ايوا', 'واخا', 'ايه'},
+}
+_LOCALIZED_NO_TOKENS: dict[Language, set[str]] = {
+    'ar': {'كلا', 'ابدا', 'ليس', 'ليست'},
+    'ary': {'كلا', 'ابدا', 'ليس', 'ليست', 'ماشي', 'لالا'},
+}
+# Verbs after leading "لا" that express uncertainty or restate a negative
+# question predicate rather than a standalone "No" interjection.
+_LA_NON_INTERJECTION_NEXT = {
+    'اعرف',
+    'ادري',
+    'اعلم',
+    'افهم',
+    'يستجيب',
+    'تستجيب',
+    'يتفاعل',
+    'تتفاعل',
+    'يتنفس',
+    'تتنفس',
+    'يرد',
+    'ترد',
+}
+_LOCALIZED_UNCERTAIN: dict[Language, set[str]] = {
+    'ar': {
+        'لا اعرف',
+        'لا ادري',
+        'لا اعلم',
+        'لست متاكدا',
+        'لست متاكدة',
+        'ربما',
+        'غير متاكد',
+        'غير متاكدة',
+        'مش عارف',
+    },
+    'ary': {
+        'ما عارفش',
+        'ماعارفش',
+        'ما عارفاش',
+        'ماعارفاش',
+        'ما عرفتش',
+        'ماعرفتش',
+        'ما نعرفش',
+        'مانعرفش',
+        'ما متاكدش',
+        'مامتاكدش',
+        'ما متاكداش',
+        'مامتاكداش',
+        'ماشي متاكد',
+        'ماشي متاكدة',
+        'يمكن',
+        'واقيلا',
+        'ما فهمتش',
+        'مافهمتش',
+    },
+}
+_LOCALIZED_UNCERTAIN_PREFIXES: dict[Language, tuple[str, ...]] = {
+    'ar': (
+        'لا اعرف',
+        'لا ادري',
+        'لا اعلم',
+        'لست متاكدا',
+        'لست متاكدة',
+        'غير متاكد',
+        'غير متاكدة',
+    ),
+    'ary': (
+        'ما عارفش',
+        'ماعارفش',
+        'ما عارفاش',
+        'ماعارفاش',
+        'ما عرفتش',
+        'ماعرفتش',
+        'ما نعرفش',
+        'مانعرفش',
+        'ما متاكدش',
+        'مامتاكدش',
+        'ما متاكداش',
+        'مامتاكداش',
+        'ماشي متاكد',
+        'ماشي متاكدة',
+        'ما فهمتش',
+        'مافهمتش',
+    ),
+}
+_LOCALIZED_CHANGES: dict[Language, set[str]] = {
+    'ar': {
+        'لكن',
+        'ولكن',
+        'الان',
+        'تغير',
+        'تغيرت',
+        'تدهور',
+        'تدهورت',
+        'اصبح',
+        'اصبحت',
+        'ظهرت',
+        'اخطات',
+        'عفوا',
+    },
+    'ary': {
+        'ولكن',
+        'لكن',
+        'دابا',
+        'تبدل',
+        'تبدلات',
+        'زاد',
+        'تزاد',
+        'ولات',
+        'ولا',
+        'غلطت',
+    },
+}
+_LOCALIZED_CHANGE_PHRASES: dict[Language, re.Pattern[str]] = {
+    'ar': re.compile(
+        r'\b(?:في الحقيقة|لم يعد|لم تعد|توقف النزيف|زاد النزيف|نزيف اكثر|'
+        r'نعم لا|لا نعم|اه لا|لا اه|واخا لا|لا واخا|ايه لا|لا ايه)\b'
+    ),
+    'ary': re.compile(
+        r'\b(?:ما بقاش|مابقاش|ما بقاتش|مابقاتش|وقف النزيف|وقف الدم|سمح لي|'
+        r'نعم لا|لا نعم|اه لا|لا اه|واخا لا|لا واخا|ايه لا|لا ايه|ايوا لا|لا ايوا)\b'
+    ),
+}
+_LOCALIZED_SIGNALS: dict[Language, dict[str, re.Pattern[str]]] = {
+    'ar': {
+        'excluded': re.compile(
+            r'\b(?:و|ف|ب)?(?:ال)?(?:طفل|طفلة|اطفال|رضيع|رضيعة|رضع|مولود|قاصر|تشنج|تشنجات)\b'
+        ),
+        'bleeding': re.compile(r'\b(?:و|ف|ب)?(?:ال)?(?:نزيف|ينزف|تنزف|نازف|نازفة)\b'),
+        'bleeding_limit': re.compile(
+            r'\b(?:جسم مغروس|جسم غريب|شيء مغروس|توقف النزيف|لم يعد ينزف|لم تعد تنزف)\b'
+        ),
+        'choking': re.compile(
+            r'\b(?:و|ف|ب)?(?:ال)?(?:يختنق|تختنق|اختناق|مختنق|مختنقة|يغص|تغص)\b'
+        ),
+        'breathing': re.compile(
+            r'\b(?:(?:و|ف)?لا (?:يتنفس|تتنفس)|توقف التنفس|بدون تنفس|'
+            r'تنفس\w* غير طبيعي|لهاث)\b'
+        ),
+        'unresponsive': re.compile(
+            r'\b(?:(?:و|ف)?لا (?:يستجيب|تستجيب)|فاقد\w* (?:ال)?وعي|غير واع\w*|'
+            r'توقف القلب|توقف قلبه|اغمي علي\w*)\b'
+        ),
+    },
+    'ary': {
+        'excluded': re.compile(
+            r'\b(?:و|ف|ب)?(?:ال)?(?:طفل|طفلة|اطفال|رضيع|رضيعة|رضع|مولود|قاصر|'
+            r'دري|درية|دراري|بيبي|تشنج|تشنجات)\b'
+        ),
+        'bleeding': re.compile(
+            r'\b(?:و|ف|ب)?(?:ال)?(?:نزيف|كينزف|كتنزف|ينزف|تنزف|نازف|نازفة)\b'
+        ),
+        'bleeding_limit': re.compile(
+            r'\b(?:جسم مغروس|حاجة مغروسة|شي حاجة مغروسة|وقف النزيف|وقف الدم|'
+            r'ما بقاش كينزف|مابقاش كينزف)\b'
+        ),
+        'choking': re.compile(
+            r'\b(?:و|ف|ب)?(?:ال)?(?:كيختنق|كتختنق|كيتخنق|كتتخنق|اختناق|'
+            r'مخنوق|مخنوقة|كيتشرق|كتشرق|شرقة)\b'
+        ),
+        'breathing': re.compile(
+            r'\b(?:(?:و)?(?:ما كيتنفسش|ماكيتنفسش|ما كتتنفسش|ماكتتنفسش|'
+            r'ما كتنفسش|ماكتنفسش|ما كيتنفس)|النفس ديالو ماشي عادي|'
+            r'تنفس ماشي عادي|شهقات|وقف النفس)\b'
+        ),
+        'unresponsive': re.compile(
+            r'\b(?:(?:و)?(?:ما كيردش|ماكيردش|ما كتردش|ماكتردش|ما كيرد|'
+            r'ما كيتجاوبش|ماكيتجاوبش)|ماشي واعي|فاقد الوعي|سخف|القلب وقف|وقف القلب)\b'
+        ),
+    },
+}
+_LOCALIZED_NEGATED: dict[Language, dict[str, re.Pattern[str]]] = {
+    'ar': {
+        'bleeding': re.compile(
+            r'\b(?:(?:و|ف)?لا (?:ينزف|تنزف|يوجد نزيف|نزيف)|لم يعد (?:ينزف|تنزف)|'
+            r'لم تعد تنزف|بدون نزيف|غير نازف\w*|توقف النزيف|ليس (?:هناك |يوجد )?نزيف)\b'
+        ),
+        'choking': re.compile(
+            r'\b(?:(?:و|ف)?لا (?:يختنق|تختنق|يوجد اختناق|اختناق)|بدون اختناق|'
+            r'غير مختنق\w*|انتهى الاختناق|توقف الاختناق|ليس مختنق\w*)\b'
+        ),
+        'cardiac_arrest': re.compile(
+            r'\b(?:يتنفس بشكل طبيعي|تتنفس بشكل طبيعي|نفسه طبيعي|'
+            r'يستجيب بشكل طبيعي|(?<!غير )واع\w* ويتنفس)\b'
+        ),
+    },
+    'ary': {
+        'bleeding': re.compile(
+            r'\b(?:(?:و)?(?:ما كينزفش|ماكينزفش|ما كتنزفش|ماكتنزفش|ما كاينش نزيف|'
+            r'ماكاينش نزيف|ما كاين نزيف|ما بقاش كينزف|مابقاش كينزف|ما ينزفش|'
+            r'ماشي كينزف|ماشي نزيف|لا ينزف|لا نزيف)|بلا نزيف|وقف النزيف|وقف الدم)\b'
+        ),
+        'choking': re.compile(
+            r'\b(?:(?:و)?(?:ما كيختنقش|ماكيختنقش|ما كتختنقش|ماكتختنقش|'
+            r'ما كيتخنقش|ماكيتخنقش|ما كاينش اختناق|ماكاينش اختناق|ماشي اختناق)|'
+            r'بلا اختناق|سالا الاختناق)\b'
+        ),
+        'cardiac_arrest': re.compile(
+            r'\b(?:كيتنفس عادي|كتتنفس عادي|النفس ديالو عادي|(?<!ماشي )واعي وكيتنفس)\b'
+        ),
+    },
+}
+
+
+def signals(text: str, language: Language = 'fr') -> set[str]:
     t = norm(text)
-    return {name for name, pattern in SIGNALS.items() if pattern.search(t)}
+    if language == 'fr':
+        return {name for name, pattern in SIGNALS.items() if pattern.search(t)}
+    table = _LOCALIZED_SIGNALS[language]
+    negated = _LOCALIZED_NEGATED[language]
+    found: set[str] = set()
+    for name, pattern in table.items():
+        haystack = negated[name].sub(' ', t) if name in negated else t
+        if pattern.search(haystack):
+            found.add(name)
+    return found
 
 
-def conflicts_with_emergency(text: str, label: Label) -> bool:
-    return label in COMPATIBLE and bool(signals(text) - COMPATIBLE[label])
+def conflicts_with_emergency(text: str, label: Label, language: Language = 'fr') -> bool:
+    if label not in COMPATIBLE:
+        return False
+    if language != 'fr':
+        negated = _LOCALIZED_NEGATED[language].get(label)
+        if negated and negated.search(norm(text)):
+            return True
+    return bool(signals(text, language) - COMPATIBLE[label])
 
 
 CHANGE_SIGNAL = re.compile(
@@ -129,36 +362,29 @@ CHANGE_SIGNAL = re.compile(
 )
 
 
+def _is_localized_uncertain(t: str, language: Language) -> bool:
+    if t in _LOCALIZED_UNCERTAIN[language]:
+        return True
+    return any(
+        t.startswith(prefix + ' ') for prefix in _LOCALIZED_UNCERTAIN_PREFIXES[language]
+    )
+
+
 def safety_override(text: str, stage: Stage, language: Language = 'fr') -> Label | None:
     """Stop on explicit changes even if the remote label would be affirmative."""
     t = norm(text)
     if language != 'fr':
+        found = signals(text, language)
         if stage == 'intake':
-            return 'unsupported' if re.search(r'\b(?:طفل|اطفال|رضيع|رضيعة)\b', t) else None
-        uncertain = (
-            {'لا اعرف', 'لا ادري', 'لست متاكدا', 'لست متاكدة', 'ربما', 'غير متاكد'}
-            if language == 'ar'
-            else {
-                'ما عارفش',
-                'ما عارفاش',
-                'ما عرفتش',
-                'ما نعرفش',
-                'ما متاكدش',
-                'يمكن',
-                'ما فهمتش',
-            }
-        )
-        if t in uncertain:
-            return 'unknown'
-        changes = (
-            {'لكن', 'ولكن', 'الان', 'تغير', 'تدهور', 'اصبح', 'ظهرت'}
-            if language == 'ar'
-            else {'ولكن', 'دابا', 'تبدل', 'تبدلات', 'زاد', 'ولات', 'ولا'}
-        )
-        if set(t.split()) & changes or re.search(
-            r'\b(?:نعم لا|لا نعم|اه لا|لا اه|واخا لا|لا واخا|ايه لا|لا ايه)\b', t
+            return 'unsupported' if 'excluded' in found else None
+        if (
+            found - {'bleeding'}
+            or set(t.split()) & _LOCALIZED_CHANGES[language]
+            or _LOCALIZED_CHANGE_PHRASES[language].search(t)
         ):
             return 'changed'
+        if _is_localized_uncertain(t, language):
+            return 'unknown'
         return None
 
     found = signals(text)
@@ -177,16 +403,29 @@ def safety_override(text: str, stage: Stage, language: Language = 'fr') -> Label
 
 
 def conflicts_with_answer(text: str, label: Label, language: Language = 'fr') -> bool:
+    if label not in ('yes', 'no'):
+        return False
     t = norm(text)
-    if language == 'ar':
-        return (t in {'نعم', 'اجل', 'بالتاكيد'} and label == 'no') or (
-            t in {'لا', 'كلا', 'ابدا', 'ليس كذلك'} and label == 'yes'
-        )
-    if language == 'ary':
-        return (t in {'نعم', 'اه', 'ايوا', 'واخا', 'ايه'} and label == 'no') or (
-            t in {'لا', 'ماشي', 'لالا'} and label == 'yes'
-        )
-    return (t in NO and label == 'yes') or (t in YES and label == 'no')
+    if language == 'fr':
+        return (t in NO and label == 'yes') or (t in YES and label == 'no')
+    if (t in _LOCALIZED_YES[language] and label == 'no') or (
+        t in _LOCALIZED_NO[language] and label == 'yes'
+    ):
+        return True
+    tokens = t.split()
+    if not tokens:
+        return False
+    first = tokens[0]
+    if label == 'no':
+        return first in _LOCALIZED_YES_TOKENS[language]
+    if first in _LOCALIZED_NO_TOKENS[language]:
+        return True
+    if first == 'لا':
+        if re.match(r'^\s*لا\s*[,،.!:;؛-]', _strip_marks(text)):
+            return True
+        if len(tokens) == 1 or tokens[1] not in _LA_NON_INTERJECTION_NEXT:
+            return True
+    return False
 
 
 class Classifier(Protocol):
@@ -210,16 +449,10 @@ class FixtureClassifier:
             return override
         t = norm(text)
         if stage == 'answer':
-            if self.language == 'ar':
-                if t in {'نعم', 'اجل', 'نعم بالتاكيد', 'بالتاكيد'}:
+            if self.language != 'fr':
+                if t in _LOCALIZED_YES[self.language]:
                     return 'yes'
-                if t in {'لا', 'كلا', 'ابدا', 'ليس كذلك'}:
-                    return 'no'
-                return 'unknown'
-            if self.language == 'ary':
-                if t in {'نعم', 'اه', 'ايوا', 'واخا', 'ايه'}:
-                    return 'yes'
-                if t in {'لا', 'ماشي', 'لالا'}:
+                if t in _LOCALIZED_NO[self.language]:
                     return 'no'
                 return 'unknown'
             if t in YES:
@@ -232,7 +465,11 @@ class FixtureClassifier:
                 return 'choking'
             if t in {'شخص بالغ لا يستجيب ولا يتنفس', 'توقف القلب'}:
                 return 'cardiac_arrest'
-            if t in {'نزيف شديد عند شخص بالغ', 'شخص بالغ ينزف بشدة'}:
+            if t in {
+                'نزيف شديد عند شخص بالغ',
+                'شخص بالغ ينزف بشدة',
+                'شخص بالغ ينزف بشدة من الذراع',
+            }:
                 return 'bleeding'
             if t in {'مرحبا', 'السلام عليكم'}:
                 return 'non_emergency'
@@ -242,7 +479,11 @@ class FixtureClassifier:
                 return 'choking'
             if t in {'واحد راشد ما كيردش وما كيتنفسش', 'القلب وقف'}:
                 return 'cardiac_arrest'
-            if t in {'واحد راشد كينزف بزاف', 'نزيف بزاف عند راشد'}:
+            if t in {
+                'واحد راشد كينزف بزاف',
+                'واحد راشد كينزف بزاف من يدو',
+                'نزيف بزاف عند راشد',
+            }:
                 return 'bleeding'
             if t in {'السلام', 'السلام عليكم'}:
                 return 'non_emergency'
