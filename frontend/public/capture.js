@@ -1,5 +1,13 @@
-// Contrat provisoire S3-03. Aucun enregistrement si le serveur n'annonce pas
-// explicitement la transcription. Le fichier ne contient ni jeton ni lieu.
+const transcriptionErrors = new Map([
+  ['empty_audio', 'noSpeech'],
+  ['audio_too_large', 'tooLong'],
+  ['audio_too_long', 'tooLong'],
+  ['transcript_too_long', 'tooLong'],
+  ['invalid_audio', 'invalidAudio'],
+  ['unsupported_audio_format', 'invalidAudio'],
+]);
+
+// Seuls le son et la langue du parcours sont transmis à S3-03.
 export async function transcribe(audio, language, signal) {
   const form = new FormData();
   const extension = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm';
@@ -8,14 +16,20 @@ export async function transcribe(audio, language, signal) {
   const response = await fetch('/api/transcriptions', {
     method: 'POST', body: form, cache: 'no-store', signal, redirect: 'error',
   });
-  if (!response.ok) throw new Error('Transcription indisponible');
+  if (!response.ok) {
+    const problem = await response.json().catch(() => null);
+    const error = new Error('Transcription indisponible');
+    error.code = problem?.code ?? (response.status === 413 ? 'audio_too_large' : null);
+    throw error;
+  }
   const data = await response.json();
   if (typeof data.text !== 'string') throw new Error('Transcription invalide');
   return data.text.trim();
 }
 
 const maxBytes = 5 * 1024 * 1024;
-const maxDuration = 20000;
+// Laisser une marge pour l’arrêt de MediaRecorder avant les 20 s du serveur.
+const maxDuration = 19500;
 
 function release(job) {
   clearTimeout(job.timer);
@@ -48,6 +62,7 @@ export function createCapture({status, onText, upload = transcribe}) {
 
   async function submit(job) {
     if (job !== current) return;
+    if (document.visibilityState !== 'visible') return cancel();
     const audio = new Blob(job.chunks, {type: job.recorder.mimeType || job.chunks[0]?.type});
     release(job);
     if (!audio.size) return cancel('noSpeech');
@@ -57,14 +72,17 @@ export function createCapture({status, onText, upload = transcribe}) {
     try {
       const text = await upload(audio, job.language, job.controller.signal);
       if (job !== current) return;
+      if (document.visibilityState !== 'visible') return cancel();
       if (!text) return cancel('noSpeech');
       if (text.length > 500) return cancel('tooLong');
       clearTimeout(job.timer);
       current = null;
       status('review');
       onText(text);
-    } catch {
-      if (job === current) cancel('pendingService');
+    } catch (error) {
+      if (job !== current) return;
+      if (document.visibilityState !== 'visible') return cancel();
+      cancel(transcriptionErrors.get(error?.code) || 'pendingService');
     }
   }
 

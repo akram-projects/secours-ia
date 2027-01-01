@@ -127,6 +127,7 @@ const labels = {
   denied: ['Accès au microphone refusé. Écrivez votre réponse.', 'رُفض إذن الميكروفون. اكتب إجابتك.', 'ما تسمحش للميكروفون. كتب جوابك.'],
   micError: ['Microphone indisponible. Écrivez votre réponse.', 'الميكروفون غير متاح. اكتب إجابتك.', 'الميكروفون ما خدامش. كتب جوابك.'],
   noSpeech: ['Aucune parole reconnue. Réessayez ou écrivez votre réponse.', 'لم يتم التعرف على كلام. أعد المحاولة أو اكتب إجابتك.', 'ما تفهم حتى كلام. عاود جرّب ولا كتب جوابك.'],
+  invalidAudio: ['Enregistrement illisible. Réessayez ou écrivez votre réponse.', 'تعذّرت قراءة التسجيل. أعد المحاولة أو اكتب إجابتك.', 'ما قدرناش نقراو التسجيل. عاود جرّب ولا كتب جوابك.'],
   tooLong: ['Réponse trop longue. Dictez une réponse plus courte ou écrivez-la.', 'الإجابة طويلة جداً. أمْلِ إجابة أقصر أو اكتبها.', 'الجواب طويل بزاف. قصّرو ولا كتبو.'],
 };
 
