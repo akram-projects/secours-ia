@@ -19,7 +19,7 @@ Le raccourci **Relais** dans la barre supérieure donne accès aux choix de pris
 - **Bilan pour les secours** affiche la synthèse du serveur pendant le parcours, en pause et après clôture. Après une coupure pendant l’enregistrement du lieu, l’application vérifie le lieu et recharge le bilan ouvert. Utilisez **Actualiser le bilan** après une déclaration faite directement via l’API.
 - **Copier le bilan** inclut le lieu confirmé et la mention de simulation. Si le navigateur refuse la copie, le texte peut être sélectionné manuellement. Aucun envoi automatique aux secours n’est effectué.
 
-Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** démarre immédiatement si la session est vierge. En présence d’un brouillon, d’un lieu ou d’un bilan, une fenêtre indique ce qui sera supprimé. **Annuler** conserve le travail en cours. **Nouvelle simulation** confirme la suppression et démarre dans la langue sélectionnée si elle est disponible. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
+Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** démarre immédiatement si la session est vierge. En présence d’un brouillon, d’un lieu ou d’un bilan, une fenêtre indique ce qui sera supprimé. Son ouverture arrête la lecture, le micro et la transcription en cours. **Annuler** conserve la session et le texte déjà affiché. Relancez la voix manuellement si nécessaire. **Nouvelle simulation** confirme la suppression et démarre dans la langue sélectionnée si elle est disponible. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
 
 ## Interface, langues et dictée
 
@@ -140,3 +140,5 @@ python scripts/evaluate_whisper.py --dir ./whisper_samples
 ## Tests de l’interface
 
 Dans `frontend/`, avec Node.js 22, lancez `npm ci`, `npm test` et `npm run build`. Les tests Node simulent les API du navigateur et du serveur. Pour les parcours React avec FastAPI, utilisez `python scripts/browser_smoke.py` puis `python scripts/browser_live.py` dans une copie de test isolée avec les dépendances Python, Chromium et une base SQLite temporaire. Ces scripts interceptent le composeur, le GPS et le presse-papiers.
+
+La [recette S3-06](s3-06.md) présente les 18 scénarios, les mesures locales et les contrôles sur téléphone qui restent à effectuer. Dans la copie isolée, `python scripts/evaluate_s306.py` mesure cinq passages avec les services simulés. Le test `browser_live.py` enregistre aussi les captures et le délai de démarrage du lecteur Chromium. Ne partagez que les fichiers de simulation prévus par la CI.
