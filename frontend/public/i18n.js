@@ -54,7 +54,7 @@ const labels = {
   resetTitle: ['Commencer une nouvelle simulation ?', 'هل تريد بدء محاكاة جديدة؟', 'واش تبدا تجربة جديدة؟'],
   resetConfirm: ['Nouvelle simulation', 'محاكاة جديدة', 'تجربة جديدة'],
   eraseDraft: ['Les brouillons seront supprimés.', 'ستُحذف المسودات.', 'المسودات غادي يتمسحو.'],
-  stopVoice: ['Le son et la dictée seront arrêtés.', 'سيتوقف الصوت والإملاء.', 'الصوت والتسجيل غادي يوقفو.'],
+  stopVoice: ['Lecture et dictée arrêtées. La reprise est manuelle.', 'توقفت القراءة والإملاء. الاستئناف يدوي.', 'القراية والتسجيل توقفو. إلا بغيتي تعاود، شعلهم من جديد.'],
   erasePlace: ['Le lieu enregistré sera supprimé.', 'سيُحذف الموقع المحفوظ.', 'البلاصة المسجّلة غادي تتمسح.'],
   erasePossiblePlace: ['Tout lieu déjà enregistré sera supprimé.', 'سيُحذف أي موقع محفوظ سابقاً.', 'أي بلاصة تسجلات غادي تتمسح.'],
   eraseReport: ['Le bilan actuel sera supprimé.', 'سيُحذف التقرير الحالي.', 'التقرير الحالي غادي يتمسح.'],

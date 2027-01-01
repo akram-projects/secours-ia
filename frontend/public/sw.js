@@ -1,5 +1,5 @@
 // Cache only the static shell. Session data and protocol cards require the API.
-const CACHE = 'secours-shell-v15';
+const CACHE = 'secours-shell-v16';
 const SHELL = [
   '/', '/style.css', '/app.js', '/api.js', '/components.js', '/useSession.js',
   '/location.js', '/bilan.js', '/i18n.js', '/capture.js', '/voice.js',

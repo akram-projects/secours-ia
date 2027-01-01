@@ -17,6 +17,7 @@ function onBackground(cancel) {
 export function useVoiceMode({view, busy, error, restored, t}) {
   const [choice, setChoice] = React.useState(null);
   const microphoneDenied = React.useRef(false);
+  const cancelCurrent = React.useRef(null);
   const interrupted = !view || view.paused || view.error || error ||
     ['start', 'change', 'pause', 'operator', 'on_site', 'close', 'resume'].includes(busy);
   const active = !!choice && !interrupted && choice.restored === restored && choice.t === t;
@@ -24,7 +25,11 @@ export function useVoiceMode({view, busy, error, restored, t}) {
     if (choice && !active) setChoice(null);
   }, [choice, active]);
   React.useLayoutEffect(() => onBackground(() => setChoice(null)), []);
-  return {active, microphoneDenied, toggle: () => setChoice(active ? null : {restored, t})};
+  function stop() {
+    cancelCurrent.current?.();
+    setChoice(null);
+  }
+  return {active, microphoneDenied, cancelCurrent, stop, toggle: () => setChoice(active ? null : {restored, t})};
 }
 
 // Un contrôleur par fiche. Ni la révision ni les données de session ne sont
@@ -90,12 +95,14 @@ export function useVoice({view, health, t, setText, field, mode}) {
   }), [view, enabled, mode.active, mode.microphoneDenied, field, setText]);
   React.useLayoutEffect(() => {
     const remove = onBackground(controller.cancel);
+    mode.cancelCurrent.current = controller.cancel;
     controller.begin();
     return () => {
+      mode.cancelCurrent.current = null;
       remove();
       controller.cancel();
     };
-  }, [controller, t]);
+  }, [controller, t, mode.cancelCurrent]);
   const capturing = ['requesting', 'recording', 'transcribing'].includes(status);
   return {...controller, status, mode, capturing};
 }

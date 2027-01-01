@@ -76,7 +76,7 @@ function SessionUI(session) {
   }, [view, busy, error, session.sessionKey]);
 
   return h(React.Fragment, null,
-    h(Header, session),
+    h(Header, {...session, stopVoice: mode.stop}),
     h('main', null,
       h(Language, session),
       h('section', {className: 'panel', 'aria-label': t.conversation},

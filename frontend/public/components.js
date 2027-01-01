@@ -28,12 +28,14 @@ const answerOptions = ['yes', 'no', 'unknown', 'next', 'confirm', 'reject', 'res
 // Maroc · Allo SAMU · https://sehati.gov.ma/numeros_utiles
 const SAMU = '141';
 
-function Reset({busy, start, resetWarnings, t}) {
+function Reset({busy, start, resetWarnings, stopVoice, t}) {
   const dialog = React.useRef(null);
   const [warnings, setWarnings] = React.useState([]);
   function requestReset() {
     const losses = resetWarnings();
     if (!losses.length) return start();
+    // La boîte modale rend les commandes d'arrêt inaccessibles.
+    if (losses.includes('stopVoice')) stopVoice();
     setWarnings(losses);
   }
   React.useLayoutEffect(() => {
@@ -54,7 +56,7 @@ function Reset({busy, start, resetWarnings, t}) {
         }}, t.resetConfirm))));
 }
 
-export function Header({view, busy, start, resetWarnings, send, pauseForCall, relayPending, t}) {
+export function Header({view, busy, start, resetWarnings, stopVoice, send, pauseForCall, relayPending, t}) {
   const lastClick = React.useRef(-Infinity);
   function dial(event) {
     const now = performance.now();
@@ -82,7 +84,7 @@ export function Header({view, busy, start, resetWarnings, send, pauseForCall, re
     h('div', {className: 'brand', dir: 'ltr'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
       h('span', null, 'Secours', h('span', {className: 'accent'}, 'IA')),
       h('small', {className: 'demo'}, t.demo)),
-    view && h(Reset, {busy, start, resetWarnings, t}),
+    view && h(Reset, {busy, start, resetWarnings, stopVoice, t}),
     h('button', {className: 'call', onClick: dial,
       'aria-label': t.dial,
       'aria-description': t.dialHint},
