@@ -6,7 +6,7 @@ SecoursIA est une application web de simulation de premiers secours développée
 
 ## Appel et reprise au Maroc
 
-Le bouton **SAMU 141** utilise le numéro d’aide médicale urgente indiqué par [Sehati](https://sehati.gov.ma/numeros_utiles) et le [ministère de la Santé](https://www.sante.gov.ma/Pages/actualites.aspx?idactu=749). La destination est fixe. Le bouton suspend le guidage et demande au téléphone d’ouvrir le composeur. Vous décidez de lancer l’appel. La fiche hémorragie `0.2-demo` conserve son rappel de simulation en attendant la validation d’une nouvelle version.
+Le bouton **SAMU 141** utilise le numéro d’aide médicale urgente indiqué par [Sehati](https://sehati.gov.ma/numeros_utiles) et le [ministère de la Santé](https://www.sante.gov.ma/Pages/actualites.aspx?idactu=749). La destination est fixe. Le bouton suspend le guidage et demande au téléphone d’ouvrir le composeur. Vous décidez de lancer l’appel. Un rappel de simulation précède les messages de contact et les consignes à l’écran.
 
 Au retour dans le même onglet, même après rechargement, l’application vérifie la session. Elle ne connaît pas l’issue de l’appel. Si un professionnel vous guide, indiquez le relais et suivez ses consignes. Sinon, **Reprendre sans guidage professionnel** démarre une nouvelle évaluation. En cas de coupure, **Réessayer** synchronise la pause sans rouvrir le composeur. La restauration nécessite le stockage de session du navigateur et une session serveur encore valide.
 
@@ -43,7 +43,13 @@ La détection de fin de parole analyse le niveau sonore dans le navigateur. Apr�
 
 Un changement d’étape annule les opérations précédentes. L’appel, le relais, la clôture, le changement de langue et le passage en arrière-plan coupent le son et désactivent le mode vocal. La reprise est volontaire. Aucun enregistrement de l’utilisateur n’est mis en cache.
 
-**Enregistrements S3-08.** La branche S3-02 fournit un manifeste vide dans `frontend/public/audio-manifest.js`. Sur la branche qui contient aussi les enregistrements et le script S3-08, exécutez `python scripts/audio_manifest.py --write` depuis la racine après chaque modification du catalogue audio. Conservez le manifeste généré avec les enregistrements correspondants. Chaque entrée de `recordings` doit associer exactement `protocol_id`, `version`, `language` et `node_id` à un champ `file` relatif au dossier `frontend/public/audio/`. La disponibilité dépend de la langue de la session. Une fiche sans correspondance unique reste lisible à l’écran et ne déclenche aucune écoute automatique. Aucun fichier de remplacement n’est généré. Les tests injectent des références fictives et simulent le lecteur.
+### Enregistrements locaux · S3-08
+
+Les 72 fichiers MP3 couvrent les questions et les consignes des trois parcours en français, en arabe standard et en darija. Les écrans de fin restent en texte. Pour tester la lecture, choisissez la langue, créez une nouvelle session, envoyez un exemple et utilisez **Répéter la fiche**. La lecture fonctionne même quand la transcription est désactivée.
+
+Le lecteur cherche une seule correspondance pour le protocole, sa version, la langue de session et le nœud. Si le fichier manque ou si la lecture échoue, la fiche reste à l’écran et le micro ne démarre pas automatiquement. Le rappel de simulation affiché avant les consignes est distinct du texte enregistré.
+
+Pour mettre à jour le catalogue, exécutez `python scripts/audio_manifest.py` depuis la racine. Le fichier local `audio_lines.csv` indique les textes et les chemins attendus. Pour les fiches d’entrée, incluez le rappel de contact avant la question. Après vérification des enregistrements, lancez `python scripts/audio_manifest.py --write`, puis `npm test` depuis `frontend/`. Livrez les MP3 avec le manifeste généré. Si le texte d’une fiche change, synchronisez la version du protocole dans les trois langues, les dossiers audio et les données Qdrant.
 
 ## Démarrer avec Docker Compose (Nginx + HTTPS)
 
@@ -85,7 +91,9 @@ docker compose up -d --build qdrant api nginx
 docker compose --profile tools run --build --rm seed
 ```
 
-La deuxième commande charge et vérifie les neuf catalogues. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Répétez-la après chaque changement de version des protocoles. Après un renouvellement de certificat, recréez le proxy avec `docker compose up -d --force-recreate nginx`.
+La deuxième commande charge et vérifie les neuf catalogues. Si Qdrant démarre encore, attendez quelques secondes et relancez cette commande. Après un renouvellement de certificat, recréez le proxy avec `docker compose up -d --force-recreate nginx`.
+
+**Mise à jour depuis une installation antérieure à S3-08.** Exécutez les deux commandes ci-dessus même si le volume Qdrant existe déjà. La version `0.2.1-demo` couvre l’hémorragie et l’arrêt cardiaque, la version `0.3.1-demo` couvre l’étouffement. La commande `seed` ajoute les nouvelles références sans supprimer les anciennes. Elle peut être relancée. Vérifiez le message « 87 fiches de simulation vérifiées par ID » et le statut HTTP 200 de `/api/health/ready`. Les sessions ouvertes sur une fiche d’une ancienne version ne sont plus compatibles. Terminez les exercices en cours avant la mise à jour et démarrez une nouvelle session après celle-ci.
 
 ### 4. Vérifier la démo sur ordinateur ou téléphone
 

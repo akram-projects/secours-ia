@@ -1,5 +1,5 @@
 {
-  "id": "bleeding_adult_simple", "version": "0.2-demo", "language": "fr", "approval": "draft_simulation_only",
+  "id": "bleeding_adult_simple", "version": "0.2.1-demo", "language": "fr", "approval": "draft_simulation_only",
   "source": "https://www.redcross.org/take-a-class/resources/learn-first-aid/bleeding-life-threatening-external",
   "scope": "Adulte conscient, respiration normale, scène sûre, hémorragie externe visible et accessible, sans objet fiché. Compression manuelle uniquement; aucun autre geste couvert.",
   "entry": "scene",

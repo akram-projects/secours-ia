@@ -81,9 +81,10 @@ export function Current({view, synced, replies, t}) {
     welcome && h('img', {className: 'kit', src: '/kit.svg', alt: '', width: 238, height: 144}),
     last?.text && !pending && h('p', {className: 'reply'}, h('span', {className: 'sr-only'}, t.you + ' · '), h('bdi', null, last.text)),
     synced && h('p', {className: 'notice'}, t.synced),
-    record?.contact && h('div', null,
-      h('p', {className: 'contact', dir: 'auto', lang: record.language}, icon('phone'), record.contact),
-      h('small', {className: 'notice'}, t.demoHelp)),
+    (record?.contact || record?.kind === 'instruction') && h('p', {className: 'notice'},
+      h('strong', null, t.simulationOnly), record.contact && ' · ' + t.demoHelp),
+    record?.contact && h('p', {className: 'contact', dir: 'auto', lang: record.language},
+      icon('phone'), record.contact),
     welcome && h('h1', null, t.welcome),
     notice && !pending && h(welcome || record ? 'p' : 'h1', {className: error ? 'error' : 'notice', dir: 'auto'}, t.translate(notice)),
     record && h('h1', {className: 'instruction', lang: record.language, dir: 'auto'}, record.text));

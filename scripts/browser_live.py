@@ -139,6 +139,7 @@ def exercise(page):
     expect(message).to_have_value(DESCRIPTION)
     message.press('Enter')
     check_step('scene')
+    expect(page.get_by_text('Simulation uniquement', exact=True)).to_be_visible()
     expect(page.locator('.contact')).to_contain_text('Simulez l’appel aux secours')
     about.click()
     reference = page.locator('footer .reference')
@@ -154,6 +155,7 @@ def exercise(page):
         check_step(node)
         button('Oui').click()
     check_step('pressure')
+    expect(page.get_by_text('Simulation uniquement', exact=True)).to_be_visible()
     expect(button(CHANGE)).to_be_enabled()
     page.screenshot(path=str(REPORT / 'ui-guidance.png'), full_page=True)
     button('Bilan pour les secours').click()
@@ -494,23 +496,22 @@ def exercise_voice(page):
     expect(button(RESUME)).to_be_enabled()
     assert page.evaluate('!tracks && dials.length === 1')
 
-    # Fichiers fictifs dans la page de test uniquement. Aucun chargement de son.
-    page.evaluate("""async () => {
-        const {recordings} = await import('/audio-manifest.js');
-        recordings.length = 0;
-        for (const node_id of ['scene', 'adult']) {
-            recordings.push({protocol_id: 'bleeding_adult_simple', version: '0.2-demo',
-                             language: 'fr', node_id, file: node_id + '.mp3'});
-        }
-    }""")
+    # Vrai manifeste S3-08, lecteur simulé. Vérifier aussi la distribution des MP3.
+    protocol = json.loads((ROOT / 'backend/data/protocol.json').read_text(encoding='utf-8'))
+    folder = f"/audio/fr/{protocol['id']}-{protocol['version']}"
+    for node in ('scene', 'adult'):
+        clip = page.request.get(f'{URL}{folder}/{node}.mp3', headers={'Range': 'bytes=0-9'})
+        assert clip.status == 206 and len(clip.body()) == 10
+        assert clip.headers['content-type'].startswith('audio/mpeg')
+
     button(RESUME).click()
     message.fill(DESCRIPTION)
     button('Envoyer').click()
     expect(page.locator('.instruction')).to_be_visible()
     button('Activer le mode vocal').click()
-    page.wait_for_function("players[0]?.src === '/audio/scene.mp3'")
+    page.wait_for_function('src => players[0]?.src === src', arg=folder + '/scene.mp3')
     button('Oui').click()
-    page.wait_for_function("players[1]?.src === '/audio/adult.mp3'")
+    page.wait_for_function('src => players[1]?.src === src', arg=folder + '/adult.mp3')
     page.evaluate('players[0].finish()')
     assert page.evaluate('!tracks && !players[0].playing && players[1].playing')
     page.evaluate('players[1].finish()')
