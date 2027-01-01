@@ -21,11 +21,15 @@ Si un tiers a déjà appelé, utilisez directement **Un opérateur me guide** ou
 
 Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** supprime la précédente, y compris son bilan. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
 
-## Préparation des langues du sprint 3
+## Langues disponibles dans l’API
 
-Seul le français est disponible dans la démo. Le champ `languages` de `GET /api/health` indique les langues configurées. `POST /api/sessions` accepte un corps facultatif comme `{"language":"fr"}`. Sans ce champ, les sessions nouvelles et les anciennes sessions SQLite utilisent le français. Une langue non disponible est refusée avec le statut HTTP 422.
+Le backend propose les catalogues français (`fr`), arabe standard (`ar`) et darija marocaine (`ary`). Les traductions sont des brouillons de simulation, non relus ni validés médicalement ; elles doivent être revues par des personnes compétentes avant tout usage. Le sélecteur de langue et la traduction de l’interface restent hors de ce périmètre.
 
-Pour préparer l’arabe standard (`ar`) et la darija (`ary`), le serveur vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Une langue nécessite les trois parcours et un classificateur dédié. Les tests utilisent des variantes fictives. La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. La capture au micro et la lecture des consignes sont livrées séparément dans S3-01 et S3-02.
+Le champ `languages` de `GET /api/health` indique les langues effectivement activées. `POST /api/sessions` accepte un corps facultatif comme `{"language":"ar"}` ; sans ce champ, la session utilise le français. Une langue indisponible est refusée avec le statut HTTP 422. Une langue n’est activée qu’avec les trois protocoles et son classificateur dédié ; les fiches gardent les identifiants, versions, sources et transitions du français.
+
+Avec `CLASSIFIER=fixture`, des formulations fictives limitées en français, arabe et darija permettent un essai local sans transmettre de texte à un fournisseur. Ce classificateur de démonstration ne comprend pas librement ces langues. Avec `CLASSIFIER=groq`, le texte fictif est envoyé à Groq si l’autorisation explicite correspondante est activée ; ses résultats ne constituent pas une validation linguistique ou médicale.
+
+La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. La capture au micro et la lecture des consignes sont livrées séparément dans S3-01 et S3-02.
 
 ## Démarrer avec Docker Compose
 
