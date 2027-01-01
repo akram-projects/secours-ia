@@ -309,3 +309,18 @@ test('un appel pendant le changement automatique suspend le nouveau parcours', a
   assert.equal(session.state.view.relay, 'call');
   assert.deepEqual(turns.map(turn => turn.action), ['pause']);
 });
+
+test('le relais interrompt une pause bloquée sans attendre le retour du composeur', async () => {
+  const {mount, responses, turns} = browser();
+  const late = Promise.withResolvers();
+  const active = {...question, session_id: 'old', options: ['pause', 'operator', 'on_site', 'close']};
+  responses.push(active, late.promise, {...paused, relay: 'operator'});
+  const session = mount();
+  await session.restore();
+  session.pauseForCall();
+  await session.send('operator');
+  late.resolve(paused);
+  await settle();
+  assert.equal(session.state.view.relay, 'operator');
+  assert.deepEqual(turns.map(turn => turn.action), ['pause', 'operator']);
+});

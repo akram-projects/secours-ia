@@ -139,3 +139,25 @@ test('exemples dans la langue du parcours et réponses dans celle de l’interfa
     globalThis.React = previousReact;
   }
 });
+
+test('les trois observations mènent aux destinations prévues dans les neuf variantes de questions', async () => {
+  const {readFileSync, readdirSync} = await import('node:fs');
+  const {answerLabel} = await import('../public/i18n.js');
+  const data = new URL('../../backend/data/', import.meta.url);
+  const files = readdirSync(data).filter(name => /^protocol.*\.json$/.test(name));
+  const books = files.map(file => JSON.parse(readFileSync(new URL(file, data), 'utf8')));
+  for (const language of Object.keys(languages)) {
+    const t = ui(language);
+    for (const [protocol_id, node_id, positive, negative, next] of [
+      ['bleeding_adult_simple', 'object', t.noObject, t.embeddedObject, 'pressure'],
+      ['cardiac_arrest_adult_simple', 'response', t.unresponsive, t.responsive, 'breathing'],
+      ['cardiac_arrest_adult_simple', 'breathing', t.abnormalBreathing, t.normalBreathing, 'cpr_start'],
+    ]) {
+      const book = books.find(b => b.id === protocol_id && b.language === language);
+      const record = {protocol_id, node_id};
+      const destinations = ['yes', 'no', 'unknown'].map(action =>
+        [answerLabel(record, action, t), book.nodes[node_id][action]]);
+      assert.deepEqual(destinations, [[positive, next], [negative, 'refer'], [t.unknown, node_id]]);
+    }
+  }
+});

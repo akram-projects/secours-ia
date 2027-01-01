@@ -96,13 +96,27 @@ export function useVoice({view, health, t, setText, field, mode}) {
       controller.cancel();
     };
   }, [controller, t]);
-  return {...controller, status, mode};
+  const capturing = ['requesting', 'recording', 'transcribing'].includes(status);
+  return {...controller, status, mode, capturing};
+}
+
+export function VoiceStatus({voice, t}) {
+  const h = React.createElement;
+  const {status, stop, cancel, capturing} = voice;
+  const panel = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (capturing || status === 'playing') panel.current.scrollIntoView({block: 'nearest'});
+  }, [capturing, status]);
+  return h('div', {ref: panel, className: 'voice-status'},
+    h('p', {role: 'status'}, status && t[status]),
+    status === 'playing' && h('button', {type: 'button', onClick: cancel}, t.stopPlaying),
+    status === 'recording' && h('button', {type: 'button', className: 'primary', onClick: stop}, t.stop),
+    capturing && h('button', {type: 'button', onClick: cancel}, t.cancelMic));
 }
 
 export function VoiceControls({voice, t, draft}) {
   const h = React.createElement;
-  const {status, enabled, start, stop, cancel, read, source, hasRecordings, mode} = voice;
-  const active = ['requesting', 'recording', 'transcribing'].includes(status);
+  const {status, enabled, start, capturing, read, source, hasRecordings, mode} = voice;
   const playing = status === 'playing';
   const available = enabled || hasRecordings;
   const hint = mode.microphoneDenied.current ? t.manualMic : t.voiceHint;
@@ -111,13 +125,9 @@ export function VoiceControls({voice, t, draft}) {
       h('button', {type: 'button', disabled: !available, 'aria-pressed': mode.active,
         'aria-describedby': 'voice-hint', onClick: mode.toggle}, mode.active ? t.voiceOff : t.voiceOn),
       source && !playing && h('button', {type: 'button', onClick: read}, t.replay),
-      playing && h('button', {type: 'button', onClick: cancel}, t.stopPlaying),
-      !active && h('button', {type: 'button', disabled: !enabled || draft, onClick: start,
-        'aria-describedby': 'voice-hint'}, t.mic),
-      status === 'recording' && h('button', {type: 'button', className: 'primary', onClick: stop}, t.stop),
-      active && h('button', {type: 'button', onClick: cancel}, t.cancelMic)),
+      !capturing && h('button', {type: 'button', disabled: !enabled || draft, onClick: start,
+        'aria-describedby': 'voice-hint'}, t.mic)),
     h('small', {id: 'voice-hint'},
       enabled ? hint + ' ' + t.micPrivacy : t.pendingService,
-      !hasRecordings && ' ' + t.waitingAudio),
-    h('p', {role: 'status'}, status && t[status]));
+      !hasRecordings && ' ' + t.waitingAudio));
 }

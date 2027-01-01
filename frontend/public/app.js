@@ -69,11 +69,11 @@ function SessionUI(session) {
   const current = React.useRef(null);
 
   React.useEffect(() => {
-    if (!busy && (error || view?.revision > 0)) {
+    if (!busy && (error || view?.revision > 0 || session.sessionKey > 0)) {
       current.current.focus({preventScroll: true});
       window.scrollTo(0, 0);
     }
-  }, [view, busy, error]);
+  }, [view, busy, error, session.sessionKey]);
 
   return h(React.Fragment, null,
     h(Header, session),

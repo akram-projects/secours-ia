@@ -70,6 +70,7 @@ const labels = {
   demoHelp: ['Le bouton SAMU ouvre un numéro réel. Pour cet exercice, utilisez les choix de relais ci-dessous.', 'زر SAMU يفتح رقماً حقيقياً. للتدريب، استخدم خيارات تسليم المهمة أدناه.', 'زر SAMU كيفتح رقم حقيقي. باش تجرّب، استعمل الاختيارات ديال التكفل اللي لتحت.'],
   welcome: ['Que se passe-t-il ?', 'ماذا يحدث؟', 'شنو واقع؟'],
   relay: ['Relais professionnel', 'تولّي المختصين للمساعدة', 'التكفل ديال المختصين'],
+  relayShort: ['Relais', 'تسليم المهمة', 'التكفل'],
   relayOptions: ['Relais professionnel ou fin de l’assistance', 'تولّي المختصين أو إنهاء المساعدة', 'التكفل ديال المختصين ولا نهاية المساعدة'],
   noObject: ['Aucun objet fiché dans la plaie', 'لا يوجد جسم مغروس في الجرح', 'ما كاين حتى شي حاجة مغروسة فالجرح'],
   embeddedObject: ['Un objet est fiché dans la plaie', 'يوجد جسم مغروس في الجرح', 'كاينة شي حاجة مغروسة فالجرح'],

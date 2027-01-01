@@ -38,7 +38,6 @@ export function createSession(render) {
   const activity = new Set();
   let touched = false;
   let location = false;
-  let resources = 0;
 
   function update(next) {
     state = next;
@@ -59,8 +58,8 @@ export function createSession(render) {
     if (activity.has('draft') || activity.has('placeDraft')) warnings.push('eraseDraft');
     if (activity.has('voice')) warnings.push('stopVoice');
     if (location) warnings.push(location === 'unknown' ? 'erasePossiblePlace' : 'erasePlace');
-    if (view && (view.revision !== 0 || activity.has('report') || view.node !== 'intake' || view.record || view.pending ||
-        view.paused || view.relay || view.incident || view.observations?.length || state.replies.length)) {
+    if (view && (activity.has('report') || view.revision !== 0 || view.node !== 'intake' || view.record || view.pending ||
+        view.paused || view.relay || view.incident || view.observations?.length || view.error || state.replies.length)) {
       warnings.push('eraseReport');
     }
     return warnings;
@@ -70,7 +69,7 @@ export function createSession(render) {
     language = ui(code).languageCode;
     store(LANGUAGE_KEY, language);
     if (state.view && language !== (state.view.language || 'fr') && state.health?.languages?.includes(language)
-        && !touched && !pending && !resources && !intent && !state.busy && !resetWarnings().length) {
+        && !touched && !pending && !intent && !state.busy && !resetWarnings().length) {
       return init(true, true);
     }
     update(state);
@@ -86,7 +85,6 @@ export function createSession(render) {
     activity.clear();
     touched = false;
     location = false;
-    resources = 0;
     token = null;
     store(STORAGE_KEY, null);
     markIntent(keepIntent ? intent : null);
@@ -219,7 +217,7 @@ export function createSession(render) {
       if (owner !== sessionKey) throw new DOMException('Session remplacée', 'InvalidStateError');
     }
     if (!token || !state.view) throw new Error('Session indisponible');
-    resources++;
+    touched = true;
     if (method === 'PUT') location = 'unknown';
     try {
       const data = await request('/sessions/' + token + path, method, body);
@@ -234,8 +232,6 @@ export function createSession(render) {
         fail(error);
       }
       throw error;
-    } finally {
-      if (owner === sessionKey) resources--;
     }
   }
 

@@ -58,12 +58,26 @@ def exercise_dialer_outage(page):
             return original(path, options);
         };
     }""")
+    # Simuler la réduction de la fenêtre lorsque le clavier est ouvert.
+    page.set_viewport_size({'width': 320, 'height': 360})
     message.fill(DESCRIPTION)
+    expect(message).to_be_focused()
+    expect(page.locator('.call')).to_be_in_viewport()
     page.get_by_role('button', name='Envoyer', exact=True).click()
     page.wait_for_function('window.waiting === true')
+    expect(page.locator('.change')).to_be_in_viewport()
+    expect(page.locator('.relay-link')).to_be_in_viewport()
+    page.locator('.relay-link').click()
+    expect(page.locator('#handover')).to_be_focused()
+    expect(page.get_by_role('button', name='Un opérateur me guide')).to_be_in_viewport()
     page.get_by_role('button', name=CALL).click()
     assert page.evaluate('window.dials') == [['tel:141', False]]
     expect(page.locator('.dialer-help')).to_be_visible(timeout=1000)
+
+    page.locator('.relay-link').click()
+    page.get_by_role('button', name='Un opérateur me guide').click()
+    expect(page.get_by_role('button', name='Les secours sont sur place')).to_be_enabled()
+    assert page.evaluate('dials.length') == 1
 
     # A fresh shell with no API connection must also expose the dialer.
     page.add_init_script("""
@@ -343,6 +357,11 @@ def exercise_resources(page):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size({'width': 390, 'height': 844})
     page.reload()
+    # La session restaurée contient un lieu sans avoir encore reçu de message.
+    expect(message).to_be_enabled()
+    page.get_by_role('combobox').select_option('ary')
+    expect(page.locator('.languages bdi')).to_have_text('Français')
+    page.get_by_role('combobox').select_option('fr')
     location.click()
     expect(page.locator('.place')).to_contain_text('Repère fictif')
     button('Modifier le lieu').click()
@@ -353,6 +372,27 @@ def exercise_resources(page):
     summary.click()
     expect(report).to_contain_text('Repère fictif')
     expect(report).not_to_contain_text('Latitude')
+
+    page.evaluate('''() => {
+        const original = window.fetch;
+        window.deletions = 0;
+        window.fetch = (path, options) => {
+            if (options?.method === 'DELETE') window.deletions++;
+            return original(path, options);
+        };
+    }''')
+    message.fill('Brouillon fictif')
+    button('Nouvelle session').click()
+    dialog = page.get_by_role('dialog')
+    expect(dialog).to_contain_text('brouillons')
+    expect(dialog).to_contain_text('lieu enregistré')
+    expect(dialog).to_contain_text('bilan actuel')
+    expect(dialog.get_by_role('button', name='Annuler')).to_be_focused()
+    dialog.get_by_role('button', name='Annuler').click()
+    expect(dialog).to_have_count(0)
+    assert page.evaluate('deletions === 0')
+    expect(report).to_contain_text('Repère fictif')
+    expect(message).to_have_value('Brouillon fictif')
 
     for text in ['Un adulte ne respire plus', 'oui']:
         message.fill(text)
@@ -428,6 +468,7 @@ def exercise_voice(page):
     page.add_init_script("""
         window.tracks = 0;
         window.turns = 0;
+        window.creations = 0;
         window.deny = true;
         window.players = [];
         window.AudioContext = window.webkitAudioContext = undefined;
@@ -468,9 +509,11 @@ def exercise_voice(page):
             }
             if (path === '/api/transcriptions') {
                 window.spoken = options.body.get('language');
+                if (window.deferUpload) await new Promise(done => {window.finishUpload = done;});
                 return Response.json({text: 'Description à corriger'});
             }
             if (path.endsWith('/turn')) window.turns++;
+            if (path === '/api/sessions' && options.method === 'POST') window.creations++;
             return original(path, options);
         };
     """)
@@ -508,9 +551,11 @@ def exercise_voice(page):
     protocol = json.loads((ROOT / 'backend/data/protocol.json').read_text(encoding='utf-8'))
     folder = f"/audio/fr/{protocol['id']}-{protocol['version']}"
     for node in ('scene', 'adult'):
-        clip = page.request.get(f'{URL}{folder}/{node}.mp3', headers={'Range': 'bytes=0-9'})
-        assert clip.status == 206 and len(clip.body()) == 10
-        assert clip.headers['content-type'].startswith('audio/mpeg')
+        assert page.evaluate('''async path => {
+            const clip = await fetch(path, {headers: {Range: 'bytes=0-9'}});
+            return clip.status === 206 && clip.headers.get('content-type').startsWith('audio/mpeg')
+                && (await clip.arrayBuffer()).byteLength === 10;
+        }''', f'{folder}/{node}.mp3')
 
     button(RESUME).click()
     message.fill(DESCRIPTION)
@@ -535,30 +580,83 @@ def exercise_voice(page):
     expect(button('Activer le mode vocal')).to_be_enabled()
     assert page.evaluate('!tracks')
 
-    # Vérifier une nouvelle session arabe puis darija : exemple localisé et langue envoyée.
-    for code, expected_example in [
-        ('ar', 'نزيف شديد عند شخص بالغ'),
-        ('ary', 'واحد راشد كينزف بزاف'),
+    button('Nouvelle session').click()
+    button('Nouvelle simulation').click()
+    expect(message).to_be_enabled()
+    exercise_examples(page)
+
+
+def exercise_examples(page):
+    # Le micro, le lecteur et le composeur de exercise_voice restent simulés.
+    field = page.locator('.composer textarea')
+    for code, mic, stop, sample in [
+        ('ary', 'جاوب بالصوت', 'حبس وحوّل الكلام لنص', 'واحد راشد كينزف بزاف'),
+        ('ar', 'إملاء إجابة', 'إيقاف وتحويل إلى نص', 'نزيف شديد عند شخص بالغ'),
+        ('fr', 'Dicter une réponse', 'Arrêter et transcrire', DESCRIPTION),
     ]:
-        page.evaluate('window.spoken = null; window.turns = 0;')
-        lang.select_option(code)
-        expect(page.locator('html')).to_have_attribute('lang', code)
-        expect(page.locator('html')).to_have_attribute('dir', 'rtl')
-        new_label = 'جلسة جديدة'
-        button(new_label).click()
-        page.locator('dialog .primary').click()
-        textbox = page.locator('.composer textarea')
-        expect(textbox).to_be_enabled()
-        button('نزيف').click()
-        expect(textbox).to_have_value(expected_example)
-        assert page.evaluate('window.turns === 0')
-        textbox.fill('')
-        mic_label = 'إملاء إجابة' if code == 'ar' else 'جاوب بالصوت'
-        stop_label = 'إيقاف وتحويل إلى نص' if code == 'ar' else 'حبس وحوّل الكلام لنص'
-        button(mic_label).click()
-        button(stop_label).click()
-        expect(textbox).to_have_value('Description à corriger')
-        assert page.evaluate('code => window.spoken === code && !window.tracks && !window.turns', code)
+        page.get_by_role('combobox').select_option(code)
+        expect(page.locator('html')).to_have_attribute('dir', 'ltr' if code == 'fr' else 'rtl')
+        expect(field).to_be_enabled()
+        expect(page.locator('.languages bdi')).to_have_count(0)
+        for index, incident in enumerate(['bleeding', 'cardiac_arrest', 'choking']):
+            page.set_viewport_size({'width': 320, 'height': 740})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            before = page.evaluate('turns')
+            if index == 0:
+                page.get_by_role('button', name=mic, exact=True).click()
+                page.wait_for_function('tracks === 1')
+                page.evaluate('window.deferUpload = true; window.finishUpload = null')
+                page.get_by_role('button', name=stop, exact=True).click()
+                page.wait_for_function("typeof finishUpload === 'function'")
+            page.locator('.example').nth(index).click()
+            expect(field).to_be_editable()
+            expect(page.locator('.example')).to_have_count(0)
+            if index == 0:
+                page.evaluate('window.deferUpload = false; window.finishUpload()')
+                expect(field).to_have_value(sample)
+            assert page.evaluate('count => !tracks && turns === count', before)
+            page.locator('.composer button').click()
+            question = page.locator('.instruction')
+            expect(question).to_have_attribute('lang', code)
+            expect(page.locator('.actions button')).to_have_count(3)
+            for width in (320, 360, 390):
+                page.set_viewport_size({'width': width, 'height': 740})
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                expect(question).to_be_in_viewport()
+                expect(page.locator('.actions button').last).to_be_in_viewport()
+            page.locator('.voice [aria-pressed]').click()
+            page.wait_for_function('''prefix => players.at(-1)?.playing &&
+                players.at(-1).src.startsWith(prefix) && players.at(-1).src.endsWith('/scene.mp3')
+            ''', arg=f'/audio/{code}/{incident}_adult_simple-')
+            expect(page.locator('.voice-status [role=status]')).to_be_in_viewport()
+            expect(page.locator('.call')).to_be_in_viewport()
+            page.evaluate('players.at(-1).finish()')
+            page.get_by_role('button', name=stop, exact=True).click()
+            expect(field).to_have_value('Description à corriger')
+            assert page.evaluate('lang => spoken === lang && !tracks', code)
+            assert page.evaluate('count => turns === count + 1', before)
+            if incident == 'cardiac_arrest':
+                # Deux réponses directes puis une dictée corrigée sur la question négative.
+                field.fill('')
+                for step in range(2):
+                    page.locator('.actions .direct').first.click()
+                    page.wait_for_function('players.at(-1)?.playing')
+                    page.evaluate('players.at(-1).finish()')
+                    page.get_by_role('button', name=stop, exact=True).click()
+                    expect(field).to_have_value('Description à corriger')
+                    if step == 0:
+                        field.fill('')
+                label = {'fr': 'Elle ne réagit pas', 'ar': 'لا يستجيب', 'ary': 'ما كيردش'}[code]
+                expect(page.locator('.actions .direct').first).to_have_text(label)
+                field.fill({'fr': 'oui', 'ar': 'نعم', 'ary': 'واخا'}[code])
+                page.locator('.composer button').click()
+                expect(page.locator('.actions .primary')).to_contain_text(label)
+                assert page.evaluate('!tracks && !players.at(-1).playing')
+            count = page.evaluate('creations')
+            page.locator('.reset').click()
+            page.locator('dialog .primary').click()
+            expect(field).to_have_value('')
+            assert page.evaluate('count => creations === count + 1', count)
 
 
 def main():

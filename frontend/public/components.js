@@ -1,4 +1,5 @@
-import {useVoice, VoiceControls} from './voice.js';
+import {useVoice, VoiceControls, VoiceStatus} from './voice.js';
+import {priority} from './api.js';
 import {answerLabel, examples} from './i18n.js';
 
 const h = React.createElement;
@@ -70,17 +71,26 @@ export function Header({view, busy, start, resetWarnings, send, pauseForCall, re
     }
   }
   const change = view?.options.includes('change') && (view.revision > 0 || busy);
+  const relay = view && !view.paused && handoverChoices(view, busy).length > 0;
+  function showRelay() {
+    const panel = document.getElementById('handover');
+    panel.focus({preventScroll: true});
+    panel.scrollIntoView({block: 'start'});
+  }
   return h('header', null, h('div', {className: 'toolbar'},
     h('div', {className: 'brand', dir: 'ltr'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
       h('span', null, 'Secours', h('span', {className: 'accent'}, 'IA')),
       h('small', {className: 'demo'}, t.demo)),
     view && h(Reset, {busy, start, resetWarnings, t}),
-    change && h('button', {className: 'change', disabled: busy === 'change' || relayPending,
-      onClick: () => send('change')}, icon('change'), t.change),
     h('button', {className: 'call', onClick: dial,
       'aria-label': t.dial,
       'aria-description': t.dialHint},
-      icon('phone'), h('span', null, 'SAMU ' + SAMU, h('small', null, t.realNumber)))));
+      icon('phone'), h('span', null, 'SAMU ' + SAMU, h('small', null, t.realNumber))),
+    (change || relay) && h('div', {className: 'interrupts'},
+      change && h('button', {className: 'change', disabled: busy === 'change' || relayPending,
+        onClick: () => send('change')}, icon('change'), t.change),
+      relay && h('button', {className: 'relay-link', 'aria-controls': 'handover', onClick: showRelay},
+        change ? t.relayShort : t.relay, icon('expand')))));
 }
 
 export function DialerHelp({t}) {
@@ -117,12 +127,17 @@ export function Current({view, synced, replies, t}) {
 
 const handover = ['operator', 'on_site', 'close'];
 
-// Reste utilisable quand une réponse est en cours ou qu'un brouillon est saisi.
-export function Handover({view, send, relayPending, t}) {
+// Une pause en attente réseau peut encore être interrompue par un relais.
+function handoverChoices(view, busy) {
+  if (busy === 'start') return [];
+  return handover.filter(action => view.options.includes(action) && priority[action] > (priority[busy] || 0));
+}
+
+export function Handover({view, send, busy, t}) {
   const [closing, setClosing] = React.useState(false);
-  const choices = handover.filter(action => view.options.includes(action));
-  if (!choices.length || relayPending) return null;
-  return h('section', {className: 'handover', 'aria-label': t.relay},
+  const choices = handoverChoices(view, busy);
+  if (!choices.length) return null;
+  return h('section', {id: 'handover', className: 'handover', tabIndex: -1, 'aria-label': t.relay},
     h('p', null, t.relayOptions),
     h('div', {className: 'tools'},
       choices.map(action => h('button', {key: action, onClick: () => {
@@ -161,12 +176,12 @@ export function Responses({view, health, send, t, mode, setActivity}) {
   const voice = useVoice({view, health, t, setText, field, mode});
   React.useLayoutEffect(() => {
     setActivity('draft', !!text);
-    setActivity('voice', mode.active || ['requesting', 'recording', 'transcribing', 'playing'].includes(voice.status));
+    setActivity('voice', mode.active || voice.capturing || voice.status === 'playing');
     return () => {
       setActivity('draft', false);
       setActivity('voice', false);
     };
-  }, [text, voice.status, mode.active, setActivity]);
+  }, [text, voice.status, voice.capturing, mode.active, setActivity]);
   function edit(value) {
     voice.cancel();
     setText(value);
@@ -186,11 +201,13 @@ export function Responses({view, health, send, t, mode, setActivity}) {
     actions.length > 0 && h('div', {className: 'actions'},
       actions.map(action => h('button', {
         key: action, disabled: !!message, onClick: () => send(action),
-        className: ['resume', 'confirm', 'next'].includes(action) ? 'primary' : '',
+        className: ['resume', 'confirm', 'next'].includes(action) ? 'primary'
+          : ['yes', 'no'].includes(action) ? 'direct' : '',
       }, action === 'confirm' ? t.confirm + ' « ' + answerLabel(view.record, view.pending, t) + ' »'
         : answerLabel(view.record, action, t),
       action === 'next' && icon('arrow')))),
     view.options.includes('message') && h('form', {onSubmit: submit},
+      h(VoiceStatus, {voice, t}),
       reportOnly && h('p', {id: 'hint'}, t.interrupts),
       h('div', {className: 'composer'},
         h('textarea', {
