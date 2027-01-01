@@ -49,9 +49,7 @@ def parse(raw: str, stage: str) -> Label:
 
 
 def norm(text: str) -> str:
-    decomposed = unicodedata.normalize('NFD', text.casefold())
-    plain = ''.join(c for c in decomposed if unicodedata.category(c) != 'Mn' and c != '\u0640')
-    return ' '.join(re.findall(r'[^\W_]+', plain))
+    return ' '.join(re.findall(r'[^\W_]+', _strip_marks(text)))
 
 
 def _strip_marks(text: str) -> str:
@@ -59,19 +57,27 @@ def _strip_marks(text: str) -> str:
     return ''.join(c for c in decomposed if unicodedata.category(c) != 'Mn' and c != '\u0640')
 
 
-# Only explicit French answers that repeat the current question. A different
+# Only explicit answers that repeat the current question. A different
 # node, a qualification or an extra symptom must keep the normal safety checks.
 _RESTATEMENTS = {
-    ('cardiac_arrest', 'response'): re.compile(r'oui (il|elle|la personne) ne repond pas'),
-    ('cardiac_arrest', 'breathing'): re.compile(r'oui (il|elle|la personne) ne respire pas'),
-    ('choking', 'choking'): re.compile(r'oui (il|elle|la personne) s etouffe'),
+    ('fr', 'cardiac_arrest', 'response'): re.compile(r'oui (il|elle|la personne) ne repond pas'),
+    ('fr', 'cardiac_arrest', 'breathing'): re.compile(r'oui (il|elle|la personne) ne respire pas'),
+    ('fr', 'choking', 'choking'): re.compile(r'oui (il|elle|la personne) s etouffe'),
+    ('ar', 'cardiac_arrest', 'response'): re.compile(r'لا [يت]ستجيب'),
+    ('ar', 'cardiac_arrest', 'breathing'): re.compile(r'لا [يت]تنفس(?: بشكل طبيعي)?'),
+    ('ary', 'cardiac_arrest', 'response'): re.compile(r'ما ?ك[يت]ردش'),
+    ('ary', 'cardiac_arrest', 'breathing'): re.compile(r'ما ?ك(?:يت|تت|ت)نفسش(?: عادي)?'),
 }
 
 
-def normalize_answer(text: str, emergency: str, node: str) -> str:
-    pattern = _RESTATEMENTS.get((emergency, node))
-    if pattern and '?' not in text and pattern.fullmatch(norm(text)):
-        return 'oui'
+def normalize_answer(text: str, emergency: str, node: str, language: Language = 'fr') -> str:
+    pattern = _RESTATEMENTS.get((language, emergency, node))
+    if not pattern or '?' in text or '؟' in text:
+        return text
+    # Preserve internal punctuation: "لا، يستجيب" is not "لا يستجيب".
+    candidate = norm(text) if language == 'fr' else ' '.join(_strip_marks(text).split()).rstrip('.!')
+    if pattern.fullmatch(candidate):
+        return 'oui' if language == 'fr' else 'نعم'
     return text
 
 
@@ -301,7 +307,7 @@ _LOCALIZED_SIGNALS: dict[Language, dict[str, re.Pattern[str]]] = {
 _LOCALIZED_NEGATED: dict[Language, dict[str, re.Pattern[str]]] = {
     'ar': {
         'bleeding': re.compile(
-            r'\b(?:(?:و|ف)?لا (?:ينزف|تنزف|يوجد نزيف|نزيف)|لم يعد (?:ينزف|تنزف)|'
+            r'\b(?:(?:و|ف)?لا (?:ينزف|تنزف|يوجد نزيف|نزيف|[يت]عاني من نزيف)|لم يعد (?:ينزف|تنزف)|'
             r'لم تعد تنزف|بدون نزيف|غير نازف\w*|توقف النزيف|ليس (?:هناك |يوجد )?نزيف)\b'
         ),
         'choking': re.compile(
@@ -309,14 +315,14 @@ _LOCALIZED_NEGATED: dict[Language, dict[str, re.Pattern[str]]] = {
             r'غير مختنق\w*|انتهى الاختناق|توقف الاختناق|ليس مختنق\w*)\b'
         ),
         'cardiac_arrest': re.compile(
-            r'\b(?:يتنفس بشكل طبيعي|تتنفس بشكل طبيعي|نفسه طبيعي|'
-            r'يستجيب بشكل طبيعي|(?<!غير )واع\w* ويتنفس)\b'
+            r'\b(?:(?<!لا )(?:[وف]?[يت](?:تنفس|ستجيب) بشكل طبيعي)|'
+            r'نفسه طبيعي|(?<!غير )واع\w* ويتنفس)\b'
         ),
     },
     'ary': {
         'bleeding': re.compile(
             r'\b(?:(?:و)?(?:ما كينزفش|ماكينزفش|ما كتنزفش|ماكتنزفش|ما كاينش نزيف|'
-            r'ماكاينش نزيف|ما كاين نزيف|ما بقاش كينزف|مابقاش كينزف|ما ينزفش|'
+            r'ماكاينش نزيف|ما كاين نزيف|ما ?فيها?ش نزيف|ما بقاش كينزف|مابقاش كينزف|ما ينزفش|'
             r'ماشي كينزف|ماشي نزيف|لا ينزف|لا نزيف)|بلا نزيف|وقف النزيف|وقف الدم)\b'
         ),
         'choking': re.compile(
@@ -325,7 +331,7 @@ _LOCALIZED_NEGATED: dict[Language, dict[str, re.Pattern[str]]] = {
             r'بلا اختناق|سالا الاختناق)\b'
         ),
         'cardiac_arrest': re.compile(
-            r'\b(?:كيتنفس عادي|كتتنفس عادي|النفس ديالو عادي|(?<!ماشي )واعي وكيتنفس)\b'
+            r'\b(?:(?<!ما )ك[يت]تنفس عادي|النفس ديالو عادي|(?<!ماشي )واعي وكيتنفس)\b'
         ),
     },
 }
@@ -348,11 +354,15 @@ def signals(text: str, language: Language = 'fr') -> set[str]:
 def conflicts_with_emergency(text: str, label: Label, language: Language = 'fr') -> bool:
     if label not in COMPATIBLE:
         return False
+    found = signals(text, language)
     if language != 'fr':
-        negated = _LOCALIZED_NEGATED[language].get(label)
-        if negated and negated.search(norm(text)):
+        t = norm(text)
+        negated = _LOCALIZED_NEGATED[language]
+        # A denial alone is not evidence for a different incident. Keep independent
+        # positive signals, e.g. a cardiac description that also rules out bleeding.
+        if negated[label].search(t) or (not found and any(p.search(t) for p in negated.values())):
             return True
-    return bool(signals(text, language) - COMPATIBLE[label])
+    return bool(found - COMPATIBLE[label])
 
 
 CHANGE_SIGNAL = re.compile(
@@ -363,6 +373,9 @@ CHANGE_SIGNAL = re.compile(
 
 
 def _is_localized_uncertain(t: str, language: Language) -> bool:
+    first, _, rest = t.partition(' ')
+    if first in _LOCALIZED_YES_TOKENS[language]:
+        t = rest
     if t in _LOCALIZED_UNCERTAIN[language]:
         return True
     return any(
@@ -402,12 +415,19 @@ def safety_override(text: str, stage: Stage, language: Language = 'fr') -> Label
     return None
 
 
-def conflicts_with_answer(text: str, label: Label, language: Language = 'fr') -> bool:
+_UNSAFE_SCENE = re.compile(r'\b(?:غير|ليس|ليست|ماشي) (?:امن|امنا|امنة)\b')
+
+
+def conflicts_with_answer(
+    text: str, label: Label, language: Language = 'fr', node: str = ''
+) -> bool:
     if label not in ('yes', 'no'):
         return False
     t = norm(text)
     if language == 'fr':
         return (t in NO and label == 'yes') or (t in YES and label == 'no')
+    if node == 'scene' and label == 'yes' and _UNSAFE_SCENE.search(t):
+        return True
     if (t in _LOCALIZED_YES[language] and label == 'no') or (
         t in _LOCALIZED_NO[language] and label == 'yes'
     ):
@@ -463,7 +483,11 @@ class FixtureClassifier:
         if self.language == 'ar':
             if t in {'شخص بالغ يختنق', 'بالغ يختنق'}:
                 return 'choking'
-            if t in {'شخص بالغ لا يستجيب ولا يتنفس', 'توقف القلب'}:
+            if t in {
+                'شخص بالغ لا يستجيب ولا يتنفس',
+                'شخص بالغ لا يستجيب ولا يتنفس بشكل طبيعي',
+                'توقف القلب',
+            }:
                 return 'cardiac_arrest'
             if t in {
                 'نزيف شديد عند شخص بالغ',
@@ -477,7 +501,11 @@ class FixtureClassifier:
         if self.language == 'ary':
             if t in {'واحد راشد كيختنق', 'واحد كبير كيختنق'}:
                 return 'choking'
-            if t in {'واحد راشد ما كيردش وما كيتنفسش', 'القلب وقف'}:
+            if t in {
+                'واحد راشد ما كيردش وما كيتنفسش',
+                'واحد راشد ما كيردش وما كيتنفسش عادي',
+                'القلب وقف',
+            }:
                 return 'cardiac_arrest'
             if t in {
                 'واحد راشد كينزف بزاف',
