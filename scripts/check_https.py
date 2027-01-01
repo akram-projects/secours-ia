@@ -23,7 +23,8 @@ def check(client):
 
     response = client.get(f"http://127.0.0.1:{os.environ['HTTP_PORT']}/", follow_redirects=False)
     assert response.status_code == 308
-    assert response.headers['location'] == str(client.base_url)
+    # HTTPX can omit the trailing slash on a bare base URL. Nginx preserves the requested /.
+    assert response.headers['location'] == str(client.base_url.join('/'))
     assert client.get('/').status_code == 200
     assert client.get('/sw.js').headers['cache-control'] == 'no-cache'
     assert client.get('/.hidden').status_code == 404
