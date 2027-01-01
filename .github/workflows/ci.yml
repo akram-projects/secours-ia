@@ -32,6 +32,15 @@ jobs:
           PROTOCOL_REPOSITORY: json
           SESSION_DB_PATH: ${{ runner.temp }}/sessions.db
         run: python -m pytest -q
+      - name: Mesurer les 18 scénarios S3-06 avec les services simulés
+        env:
+          CLASSIFIER: fixture
+          TRANSCRIBER: fixture
+          ALLOW_SYNTHETIC_CLOUD: '0'
+          SESSION_DB_PATH: ':memory:'
+        run: |
+          mkdir -p playwright-report
+          python scripts/evaluate_s306.py > playwright-report/s306-api.jsonl
       - name: Installer Chromium pour Playwright
         run: python -m playwright install --with-deps chromium
       - name: Vérifier les parcours React et la PWA avec les services simulés
@@ -40,6 +49,16 @@ jobs:
           ALLOW_SYNTHETIC_CLOUD: '0'
           PROTOCOL_REPOSITORY: json
         run: python scripts/browser_live.py
+      - name: Conserver uniquement les mesures et captures de simulation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recette-s306
+          retention-days: 7
+          path: |
+            playwright-report/s306-*.png
+            playwright-report/s306-api.jsonl
+            playwright-report/s306-browser.json
 
   frontend:
     name: Vérification du frontend

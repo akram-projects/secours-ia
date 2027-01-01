@@ -23,7 +23,8 @@ def main():
             response = client.request(
                 request.method,
                 request.url,
-                headers={'Content-Type': 'application/json'} if request.post_data else {},
+                headers={key: value for key, value in request.headers.items()
+                         if key in ('content-type', 'range')},
                 content=request.post_data_buffer,
             )
             route.fulfill(

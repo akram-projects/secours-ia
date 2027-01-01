@@ -101,3 +101,21 @@ test('un PUT interrompu est vérifié, jamais rejoué, sans confondre zéro et u
     assert.deepEqual(result, {location: other, confirmed: false});
   }
 });
+
+test('le bilan et sa copie contextualisent uniquement les observations de version connue', () => {
+  const entry = {emergency: 'cardiac_arrest', protocol_id: 'cardiac_arrest_adult_simple',
+    protocol_version: '0.2.1-demo', node_id: 'response', question: 'Question originale ?', answer: 'yes'};
+  const sections = bilanSections({
+    session_status: 'active', revision: 8, generated_at: 1000, disclaimer: 'Simulation',
+    incident: {status: 'identified', label: 'Test'}, care_status: {label: 'Test'},
+    confirmed_observations: [entry, {...entry, answer: 'no'}, {...entry, protocol_version: 'ancienne'},
+      {...entry, question: null}],
+    declared_actions: {status: 'none_declared', note: 'Test'},
+  });
+  const lines = sections.find(([title]) => title === 'Réponses confirmées')[1];
+  assert.match(lines[0], /Question originale .*Elle ne réagit pas$/);
+  assert.match(lines[1], /Question originale .*Elle réagit$/);
+  assert.match(lines[2], /Question originale .*Oui$/);
+  assert.match(lines[3], /indisponible.*Oui$/);
+  assert.ok(bilanText(sections).includes(lines.join('\n')));
+});

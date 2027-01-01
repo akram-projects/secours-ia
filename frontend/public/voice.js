@@ -17,6 +17,7 @@ function onBackground(cancel) {
 export function useVoiceMode({view, busy, error, restored, t}) {
   const [choice, setChoice] = React.useState(null);
   const microphoneDenied = React.useRef(false);
+  const cancelCurrent = React.useRef(null);
   const interrupted = !view || view.paused || view.error || error ||
     ['start', 'change', 'pause', 'operator', 'on_site', 'close', 'resume'].includes(busy);
   const active = !!choice && !interrupted && choice.restored === restored && choice.t === t;
@@ -24,7 +25,11 @@ export function useVoiceMode({view, busy, error, restored, t}) {
     if (choice && !active) setChoice(null);
   }, [choice, active]);
   React.useLayoutEffect(() => onBackground(() => setChoice(null)), []);
-  return {active, microphoneDenied, toggle: () => setChoice(active ? null : {restored, t})};
+  function stop() {
+    cancelCurrent.current?.();
+    setChoice(null);
+  }
+  return {active, microphoneDenied, cancelCurrent, stop, toggle: () => setChoice(active ? null : {restored, t})};
 }
 
 // Un contrôleur par fiche. Ni la révision ni les données de session ne sont
@@ -90,34 +95,44 @@ export function useVoice({view, health, t, setText, field, mode}) {
   }), [view, enabled, mode.active, mode.microphoneDenied, field, setText]);
   React.useLayoutEffect(() => {
     const remove = onBackground(controller.cancel);
+    mode.cancelCurrent.current = controller.cancel;
     controller.begin();
     return () => {
+      mode.cancelCurrent.current = null;
       remove();
       controller.cancel();
     };
-  }, [controller, t]);
-  return {...controller, status, mode};
+  }, [controller, t, mode.cancelCurrent]);
+  const capturing = ['requesting', 'recording', 'transcribing'].includes(status);
+  return {...controller, status, mode, capturing};
 }
 
-export function VoiceControls({voice, t, draft}) {
+export function VoiceStatus({voice, t}) {
   const h = React.createElement;
-  const {status, enabled, start, stop, cancel, read, source, hasRecordings, mode} = voice;
-  const active = ['requesting', 'recording', 'transcribing'].includes(status);
-  const playing = status === 'playing';
-  const available = enabled || hasRecordings;
+  const {status, stop, cancel, capturing} = voice;
+  const panel = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (capturing || status === 'playing') panel.current.scrollIntoView({block: 'nearest'});
+  }, [capturing, status]);
+  return h('div', {ref: panel, className: 'voice-status'},
+    h('p', {role: 'status'}, status && t[status]),
+    status === 'playing' && h('button', {type: 'button', onClick: cancel}, t.stopPlaying),
+    status === 'recording' && h('button', {type: 'button', className: 'primary', onClick: stop}, t.stop),
+    capturing && h('button', {type: 'button', onClick: cancel}, t.cancelMic));
+}
+
+export function VoiceControls({voice, t, intake}) {
+  const h = React.createElement;
+  const {status, enabled, read, source, hasRecordings, mode} = voice;
   const hint = mode.microphoneDenied.current ? t.manualMic : t.voiceHint;
   return h('div', {className: 'voice'},
     h('div', {className: 'tools'},
-      h('button', {type: 'button', disabled: !available, 'aria-pressed': mode.active,
-        'aria-describedby': 'voice-hint', onClick: mode.toggle}, mode.active ? t.voiceOff : t.voiceOn),
-      source && !playing && h('button', {type: 'button', onClick: read}, t.replay),
-      playing && h('button', {type: 'button', onClick: cancel}, t.stopPlaying),
-      !active && h('button', {type: 'button', disabled: !enabled || draft, onClick: start,
-        'aria-describedby': 'voice-hint'}, t.mic),
-      status === 'recording' && h('button', {type: 'button', className: 'primary', onClick: stop}, t.stop),
-      active && h('button', {type: 'button', onClick: cancel}, t.cancelMic)),
+      source && status !== 'playing' && h('button', {type: 'button', onClick: read}, t.replay),
+      (enabled || hasRecordings) && h('button', {type: 'button', className: 'auto-voice',
+        'aria-pressed': mode.active, 'aria-describedby': 'voice-hint', onClick: mode.toggle},
+        h('span', {className: 'switch', 'aria-hidden': true}), enabled ? t.voiceOn : t.playbackOnly)),
     h('small', {id: 'voice-hint'},
-      enabled ? hint + ' ' + t.micPrivacy : t.pendingService,
-      !hasRecordings && ' ' + t.waitingAudio),
-    h('p', {role: 'status'}, status && t[status]));
+      enabled ? h(React.Fragment, null, hint, ' ', h('span', {id: 'mic-privacy'}, t.micPrivacy))
+        : intake && hasRecordings && mode.active ? t.playbackHint : t.pendingService,
+      !hasRecordings && ' ' + t.waitingAudio));
 }

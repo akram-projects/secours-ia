@@ -17,7 +17,7 @@ test('la coque hors ligne contient les modules et laisse passer toutes les requ√
   let install;
   listeners.install({waitUntil(promise) { install = promise; }});
   await install;
-  assert.equal(cacheName, 'secours-shell-v13');
+  assert.equal(cacheName, 'secours-shell-v16');
   for (const path of shell) {
     assert.ok(!path.startsWith('/api/'));
     assert.ok(existsSync(new URL('../public' + path, import.meta.url)), path);

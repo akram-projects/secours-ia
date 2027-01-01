@@ -7,11 +7,16 @@ import {useVoiceMode} from './voice.js';
 
 const h = React.createElement;
 
-function Resources({view, restored, getLocation, saveLocation, getBilan, writingGesture, refreshId, refresh, t}) {
+function Resources({view, restored, getLocation, saveLocation, getBilan, writingGesture, refreshId, refresh, setActivity, t}) {
   const [locationOpen, setLocationOpen] = React.useState(false);
   const [bilanOpen, setBilanOpen] = React.useState(false);
   const [locationStamp, setLocationStamp] = React.useState(null);
   const [writing, setWriting] = React.useState(false);
+
+  React.useLayoutEffect(() => {
+    setActivity('report', bilanOpen);
+    return () => setActivity('report', false);
+  }, [bilanOpen, setActivity]);
 
   function panel(id, symbol, label, open, toggle, content) {
     return h('section', {className: 'resource'},
@@ -23,7 +28,7 @@ function Resources({view, restored, getLocation, saveLocation, getBilan, writing
   return h('div', {className: 'resources'},
     panel('location', 'pin', t.locationPanel, locationOpen, setLocationOpen,
       h(LocationForm, {t, open: locationOpen, closed: view.relay === 'closed', restored,
-        getLocation, saveLocation, onRead: setLocationStamp, saving: writing,
+        getLocation, saveLocation, setActivity, onRead: setLocationStamp, saving: writing,
         onWriting: active => {
           setWriting(active);
           if (!active) refresh();
@@ -33,11 +38,11 @@ function Resources({view, restored, getLocation, saveLocation, getBilan, writing
         h(Bilan, {t, key: [view.revision, restored, refreshId, locationStamp].join('-'), getBilan, refresh}))));
 }
 
-function Language({t, selectLanguage, health, view}) {
+function Language({t, selectLanguage, health, view, busy}) {
   const language = view?.language || 'fr';
   return h('div', {className: 'languages'},
     h('label', null, t.language,
-      h('select', {value: t.languageCode, onChange: e => selectLanguage(e.target.value)},
+      h('select', {value: t.languageCode, disabled: busy === 'start', onChange: e => selectLanguage(e.target.value)},
         Object.entries(languages).map(([code, name]) =>
           h('option', {key: code, value: code, lang: code}, name)))),
     view && language !== t.languageCode && h('p', {role: 'status'}, t.useLanguage, ' · ',
@@ -64,14 +69,14 @@ function SessionUI(session) {
   const current = React.useRef(null);
 
   React.useEffect(() => {
-    if (!busy && (error || view?.revision > 0)) {
+    if (!busy && (error || view?.revision > 0 || session.sessionKey > 0)) {
       current.current.focus({preventScroll: true});
       window.scrollTo(0, 0);
     }
-  }, [view, busy, error]);
+  }, [view, busy, error, session.sessionKey]);
 
   return h(React.Fragment, null,
-    h(Header, session),
+    h(Header, {...session, stopVoice: mode.stop}),
     h('main', null,
       h(Language, session),
       h('section', {className: 'panel', 'aria-label': t.conversation},

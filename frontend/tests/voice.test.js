@@ -219,3 +219,37 @@ test('répéter une question en attente de confirmation ne réactive pas le micr
   await settle();
   assert.equal(log.grants, 0);
 });
+
+test('ouvrir la confirmation arrête une dictée ou une lecture, sans reprise automatique', async () => {
+  const previousReact = globalThis.React;
+  const {useVoiceMode} = await import('../public/voice.js');
+  try {
+    for (const automatic of [false, true]) {
+      const {voice, log} = setup({}, {automatic});
+      const session = {view, t: {}, restored: 1};
+      let choice = automatic ? {restored: 1, t: session.t} : null;
+      globalThis.React = {
+        useRef: current => ({current}),
+        useState: () => [choice, value => { choice = value; }],
+        useLayoutEffect() {},
+      };
+      const mode = useVoiceMode(session);
+      mode.cancelCurrent.current = voice.cancel;
+      if (automatic) voice.begin();
+      else voice.start();
+      await settle();
+      assert.equal(log.tracks, automatic ? 0 : 1);
+      const last = log.players.at(-1);
+      const delayed = last?.onended;
+      mode.stop();
+      delayed?.();
+      await settle();
+      assert.equal(choice, null);
+      assert.equal(log.tracks, 0);
+      assert.equal(log.grants, automatic ? 0 : 1);
+      assert.ok(!last?.playing);
+    }
+  } finally {
+    globalThis.React = previousReact;
+  }
+});

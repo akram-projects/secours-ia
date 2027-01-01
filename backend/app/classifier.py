@@ -456,6 +456,49 @@ class Classifier(Protocol):
 class FixtureClassifier:
     """Deterministic test double for a small set of fictional inputs per language."""
 
+    # Les deux libellés (yes, no) de chaque question négative de la démo.
+    # Jamais de recherche partielle dans une description ou une autre fiche.
+    _CHOICES = {
+        ('fr', 'bleeding', 'object'): (
+            'Aucun objet fiché dans la plaie', 'Un objet est fiché dans la plaie',
+        ),
+        ('fr', 'cardiac_arrest', 'response'): ('Elle ne réagit pas', 'Elle réagit'),
+        ('fr', 'cardiac_arrest', 'breathing'): (
+            'Respiration absente ou anormale', 'Elle respire normalement',
+        ),
+        ('ar', 'bleeding', 'object'): ('لا يوجد جسم مغروس في الجرح', 'يوجد جسم مغروس في الجرح'),
+        ('ar', 'cardiac_arrest', 'response'): ('لا يستجيب', 'يستجيب'),
+        ('ar', 'cardiac_arrest', 'breathing'): (
+            'لا يتنفس أو تنفسه غير طبيعي', 'يتنفس بشكل طبيعي',
+        ),
+        ('ary', 'bleeding', 'object'): (
+            'ما كاين حتى شي حاجة مغروسة فالجرح', 'كاينة شي حاجة مغروسة فالجرح',
+        ),
+        ('ary', 'cardiac_arrest', 'response'): ('ما كيردش', 'كيردّ'),
+        ('ary', 'cardiac_arrest', 'breathing'): (
+            'ما كيتنفسش ولا النفس ديالو ماشي عادي', 'كيتنفس عادي',
+        ),
+    }
+
+    @classmethod
+    def normalize_choice(cls, text: str, emergency: str, node: str, language: Language) -> str:
+        choices = cls._CHOICES.get((language, emergency, node))
+        if not choices:
+            return text
+
+        # La dictée peut omettre les voyelles brèves ou la chadda. Conserver
+        # les mots, la ponctuation interne et les points d'interrogation.
+        def canonical(value: str) -> str:
+            value = value.casefold() if language == 'fr' else _strip_marks(value)
+            return ' '.join(value.split()).removesuffix('.')
+
+        candidate = canonical(text)
+        if candidate == canonical(choices[0]):
+            return 'oui' if language == 'fr' else 'نعم'
+        if candidate == canonical(choices[1]):
+            return 'non' if language == 'fr' else 'لا'
+        return text
+
     def __init__(self, language: Language = 'fr') -> None:
         self.language = language
 
