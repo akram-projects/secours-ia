@@ -172,9 +172,9 @@ def install_api(
     async def get_bilan(token: str) -> Bilan:
         return sessions.get_bilan(token)
 
-    @router.delete('/sessions/{token}', status_code=204)
-    async def delete(token: str) -> Response:
-        sessions.delete(token)
+    @router.delete('/sessions/{token}', status_code=204, responses={409: {'model': ApiError}})
+    async def delete(token: str, only_if_empty: bool = False) -> Response:
+        sessions.delete(token, only_if_empty=only_if_empty)
         return Response(status_code=204)
 
     class AudioRoute(APIRoute):

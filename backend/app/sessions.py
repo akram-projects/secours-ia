@@ -360,11 +360,23 @@ class SessionService:
             protocols = self.workflow.protocols_for(entry.session.language)
             return build_bilan(protocols, entry.session, location, gestures, now)
 
-    def delete(self, token: str) -> None:
+    def delete(self, token: str, *, only_if_empty: bool = False) -> None:
         if not _TOKEN_RE.fullmatch(token):
             return
         token_hash = _hash_token(token)
         with self._tx() as cur:
+            # Un autre onglet peut avoir commencé un tour ou confirmé un lieu
+            # sans changer la révision. Vérifier dans la transaction de suppression.
+            if only_if_empty:
+                entry = self._load(cur, token_hash)
+                if entry.running:
+                    raise SessionError('turn_in_progress')
+                if (
+                    entry.session != Session(language=entry.session.language)
+                    or entry.location_json is not None
+                    or entry.gestures_json != '[]'
+                ):
+                    raise SessionError('stale_revision')
             cur.execute('DELETE FROM sessions WHERE token_hash = ?', (token_hash,))
 
     def _reserve(self, token: str, turn: Turn) -> _Reservation:

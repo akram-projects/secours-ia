@@ -54,12 +54,36 @@ async def test_duplicate_does_not_call_provider_twice(engine):
             duplicate = await asyncio.wait_for(c.post(path, json=MESSAGE.model_dump()), 2)
             assert duplicate.status_code == 409
             assert duplicate.json()['code'] == 'turn_in_progress'
+            protected = await c.delete(f'/api/sessions/{token}?only_if_empty=true')
+            assert protected.status_code == 409
+            assert protected.json()['code'] == 'turn_in_progress'
             assert blocked.calls == 1
         finally:
             blocked.release.set()
         assert (await first).json()['node'] == 'scene'
         assert (await c.post(path, json=MESSAGE.model_dump())).json()['code'] == 'stale_revision'
         assert blocked.calls == 1
+
+
+def test_delete_only_if_empty_preserves_location_and_turns():
+    with TestClient(create_app(Settings())) as client:
+        for change in ('none', 'location', 'turn'):
+            token = client.post('/api/sessions', json={'language': 'ary'}).json()['session_id']
+            path = f'/api/sessions/{token}'
+            if change == 'location':
+                data = {'landmark': 'Test', 'confirmed': True}
+                assert client.put(path + '/location', json=data).status_code == 200
+                assert client.get(path).json()['revision'] == 0
+            if change == 'turn':
+                assert client.post(path + '/turn', json={'revision': 0, 'action': 'pause'}).status_code == 200
+            result = client.delete(path, params={'only_if_empty': True})
+            if change == 'none':
+                assert result.status_code == 204
+                assert client.get(path).status_code == 404
+            else:
+                assert result.status_code == 409
+                assert client.get(path + '/bilan').status_code == 200
+                assert client.delete(path).status_code == 204
 
 
 @pytest.mark.asyncio
