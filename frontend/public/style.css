@@ -66,6 +66,18 @@ header {
 .toolbar button { font-size: .875rem; }
 .reset { width: 46px; padding: 0; color: var(--muted); }
 .reset span { display: none; }
+dialog {
+  width: min(24rem, 100% - 2rem);
+  border: 1px solid var(--line);
+  border-radius: 1.3rem;
+  color: var(--ink);
+  padding: 1.25rem;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop { background: #142f3880; }
+dialog h2 { font-size: 1.25rem; margin: 0 0 .5rem; }
+dialog .tools { margin: 1rem 0 0; }
+dialog button { flex: 1 1 auto; }
 .change { order: 1; width: 100%; background: var(--wash); color: #085850; }
 .call { background: #c03537; color: white; padding-inline: .65rem; }
 .call small { display: block; font-size: .7rem; font-weight: 500; }

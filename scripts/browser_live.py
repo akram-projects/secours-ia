@@ -176,6 +176,7 @@ def exercise(page):
     send('Il ne respire plus')
     expect(current).to_contain_text('Aucun geste spécifique')
     button('Nouvelle session').click()
+    button('Nouvelle simulation').click()
     expect(message).to_be_enabled()
 
     # Un tiers a appelé. Le message est déjà validé, mais sa réponse attend encore.
@@ -294,6 +295,7 @@ def exercise_resources(page):
     landmark = page.get_by_label('Repère', exact=True)
     message = page.get_by_label('Message')
     button('Nouvelle session').click()
+    button('Nouvelle simulation').click()
     expect(message).to_be_enabled()
     summary.click()
     copy_report('Lieu inconnu')
@@ -376,10 +378,12 @@ def exercise_resources(page):
     expect(page.get_by_label('Texte du bilan à copier')).to_be_focused()
 
     button('Nouvelle session').click()
+    button('Nouvelle simulation').click()
     expect(message).to_be_enabled()
     location.click()
     gps.click()
     button('Nouvelle session').click()
+    button('Nouvelle simulation').click()
     expect(message).to_be_enabled()
     page.evaluate('gps.accept()')
     location.click()
@@ -410,6 +414,7 @@ def exercise_pwa(page):
     page.get_by_role('button', name='Réessayer').click()
     expect(page.get_by_role('button', name='Reprendre sans guidage professionnel')).to_be_enabled()
     page.get_by_role('button', name='Nouvelle session').click()
+    page.get_by_role('button', name='Nouvelle simulation').click()
     expect(message).to_be_enabled()
     expect(page.get_by_text('Démo', exact=True)).to_be_visible()
 
@@ -470,6 +475,8 @@ def exercise_voice(page):
     """)
     page.reload()
     button('Nouvelle session').click()
+    if page.get_by_role('dialog').is_visible():
+        button('Nouvelle simulation').click()
     message = page.get_by_label('Message', exact=True)
     expect(message).to_be_enabled()
     lang = page.get_by_role('combobox')
@@ -538,6 +545,7 @@ def exercise_voice(page):
         expect(page.locator('html')).to_have_attribute('dir', 'rtl')
         new_label = 'جلسة جديدة'
         button(new_label).click()
+        page.locator('dialog .primary').click()
         textbox = page.locator('.composer textarea')
         expect(textbox).to_be_enabled()
         page.locator('button.example').click()

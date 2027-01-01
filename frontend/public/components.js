@@ -26,7 +26,33 @@ const answerOptions = ['yes', 'no', 'unknown', 'next', 'confirm', 'reject', 'res
 // Maroc · Allo SAMU · https://sehati.gov.ma/numeros_utiles
 const SAMU = '141';
 
-export function Header({view, busy, start, send, pauseForCall, relayPending, t}) {
+function Reset({busy, start, resetWarnings, t}) {
+  const dialog = React.useRef(null);
+  const [warnings, setWarnings] = React.useState([]);
+  function requestReset() {
+    const losses = resetWarnings();
+    if (!losses.length) return start();
+    setWarnings(losses);
+  }
+  React.useLayoutEffect(() => {
+    if (warnings.length) dialog.current.showModal();
+  }, [warnings]);
+  return h(React.Fragment, null,
+    h('button', {className: 'reset', disabled: !!busy, onClick: requestReset, 'aria-label': t.newSession,
+      title: t.newSession}, icon('reset'), h('span', null, t.newSession)),
+    warnings.length > 0 && h('dialog', {ref: dialog, 'aria-labelledby': 'reset-title',
+      'aria-describedby': 'reset-detail', onClose: () => setWarnings([])},
+      h('h2', {id: 'reset-title'}, t.resetTitle),
+      h('p', {id: 'reset-detail'}, warnings.map(key => t[key]).join(' ')),
+      h('div', {className: 'tools'},
+        h('button', {onClick: () => dialog.current.close()}, t.cancel),
+        h('button', {className: 'primary', disabled: !!busy, onClick: () => {
+          dialog.current.close();
+          start();
+        }}, t.resetConfirm))));
+}
+
+export function Header({view, busy, start, resetWarnings, send, pauseForCall, relayPending, t}) {
   const lastClick = React.useRef(-Infinity);
   function dial(event) {
     const now = performance.now();
@@ -48,8 +74,7 @@ export function Header({view, busy, start, send, pauseForCall, relayPending, t})
     h('div', {className: 'brand', dir: 'ltr'}, h('img', {src: '/icon.svg', alt: '', width: 36, height: 36}),
       h('span', null, 'Secours', h('span', {className: 'accent'}, 'IA')),
       h('small', {className: 'demo'}, t.demo)),
-    view && h('button', {className: 'reset', disabled: !!busy, onClick: start, 'aria-label': t.newSession,
-      title: t.newSession}, icon('reset'), h('span', null, t.newSession)),
+    view && h(Reset, {busy, start, resetWarnings, t}),
     change && h('button', {className: 'change', disabled: busy === 'change' || relayPending,
       onClick: () => send('change')}, icon('change'), t.change),
     h('button', {className: 'call', onClick: dial,
@@ -130,10 +155,18 @@ export function Gesture({declareGesture, view, writing, onWriting, t}) {
       h('button', {disabled: writing, onClick: () => setStatus('confirm')}, t.gesture)));
 }
 
-export function Responses({view, health, send, t, mode}) {
+export function Responses({view, health, send, t, mode, setActivity}) {
   const [text, setText] = React.useState('');
   const field = React.useRef(null);
   const voice = useVoice({view, health, t, setText, field, mode});
+  React.useLayoutEffect(() => {
+    setActivity('draft', !!text);
+    setActivity('voice', mode.active || ['requesting', 'recording', 'transcribing', 'playing'].includes(voice.status));
+    return () => {
+      setActivity('draft', false);
+      setActivity('voice', false);
+    };
+  }, [text, voice.status, mode.active, setActivity]);
   function edit(value) {
     voice.cancel();
     setText(value);

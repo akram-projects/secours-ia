@@ -35,16 +35,44 @@ export function createSession(render) {
   let pending = null;
   let sessionKey = 0;
   let restored = 0;
+  const activity = new Set();
+  let touched = false;
+  let location = false;
+  let resources = 0;
 
   function update(next) {
     state = next;
     render({...state, language, callPending: intent === 'pause', relayPending: !!intent, sessionKey, restored});
   }
 
+  // Ne retenir que la présence de données locales, jamais le texte ou le GPS.
+  function setActivity(name, active) {
+    if (active) {
+      touched = true;
+      activity.add(name);
+    } else activity.delete(name);
+  }
+
+  function resetWarnings() {
+    const {view} = state;
+    const warnings = [];
+    if (activity.has('draft') || activity.has('placeDraft')) warnings.push('eraseDraft');
+    if (activity.has('voice')) warnings.push('stopVoice');
+    if (location) warnings.push(location === 'unknown' ? 'erasePossiblePlace' : 'erasePlace');
+    if (view && (view.revision !== 0 || activity.has('report') || view.node !== 'intake' || view.record || view.pending ||
+        view.paused || view.relay || view.incident || view.observations?.length || state.replies.length)) {
+      warnings.push('eraseReport');
+    }
+    return warnings;
+  }
+
   function selectLanguage(code) {
-    // L'interface peut changer sans supprimer la session, son lieu ou son bilan.
     language = ui(code).languageCode;
     store(LANGUAGE_KEY, language);
+    if (state.view && language !== (state.view.language || 'fr') && state.health?.languages?.includes(language)
+        && !touched && !pending && !resources && !intent && !state.busy && !resetWarnings().length) {
+      return init(true, true);
+    }
     update(state);
   }
 
@@ -53,11 +81,15 @@ export function createSession(render) {
     store(PAUSE_KEY, token && action);
   }
 
-  function forget() {
+  function forget(keepIntent = false) {
     sessionKey++;
+    activity.clear();
+    touched = false;
+    location = false;
+    resources = 0;
     token = null;
     store(STORAGE_KEY, null);
-    markIntent(null);
+    markIntent(keepIntent ? intent : null);
   }
 
   function fail(error) {
@@ -79,7 +111,7 @@ export function createSession(render) {
     return view;
   }
 
-  async function init(forceNew = false) {
+  async function init(forceNew = false, onlyIfEmpty = false) {
     const syncingRelay = pending && priority[pending.action] >= priority.pause;
     if (pending && !syncingRelay && !(forceNew && !state.busy)) return;
     const operation = {action: 'start'};
@@ -93,13 +125,27 @@ export function createSession(render) {
       let view;
       if (token) {
         try {
-          view = await request('/sessions/' + token, forceNew ? 'DELETE' : 'GET');
+          const path = '/sessions/' + token;
+          view = forceNew
+            ? await request(path + (onlyIfEmpty ? '?only_if_empty=true' : ''), 'DELETE')
+            : await request(path);
           if (!active()) return;
-          if (forceNew) forget();
+          // Un appel lancé pendant le remplacement suspend aussi la nouvelle session.
+          if (forceNew) forget(true);
+          else if (view.revision === 0 && !intent) {
+            // Le lieu est indépendant de la révision, même après rechargement.
+            const saved = await request(path + '/location').catch(() => null);
+            if (!active()) return;
+            location = saved?.confirmed ?? 'unknown';
+          }
         } catch (error) {
           if (!active()) return;
+          if (onlyIfEmpty && error.status === 409) {
+            pending = null;
+            return init();
+          }
           if (error.status !== 404) throw error;
-          forget();
+          forget(forceNew);
           update(initial);
         }
       }
@@ -135,6 +181,7 @@ export function createSession(render) {
     if (running === 'start' && state.busy) return;
     if (running && running !== 'start' && (priority[action] || 0) <= (priority[running] || 0)) return;
     if (priority[action] >= priority.pause) markIntent(action);
+    touched = true;
 
     const turn = {action};
     pending = turn;
@@ -172,9 +219,14 @@ export function createSession(render) {
       if (owner !== sessionKey) throw new DOMException('Session remplacée', 'InvalidStateError');
     }
     if (!token || !state.view) throw new Error('Session indisponible');
-    let data;
+    resources++;
+    if (method === 'PUT') location = 'unknown';
     try {
-      data = await request('/sessions/' + token + path, method, body);
+      const data = await request('/sessions/' + token + path, method, body);
+      checkOwner();
+      if (path === '/location') location = data.confirmed ?? 'unknown';
+      if (path === '/bilan' && data.location?.confirmed) location = true;
+      return data;
     } catch (error) {
       checkOwner();
       if (error.status === 404 && state.view) {
@@ -182,9 +234,9 @@ export function createSession(render) {
         fail(error);
       }
       throw error;
+    } finally {
+      if (owner === sessionKey) resources--;
     }
-    checkOwner();
-    return data;
   }
 
   async function declareGesture(record) {
@@ -213,7 +265,8 @@ export function createSession(render) {
   }
 
   return {
-    connect, start: () => init(true), restore: () => init(), send, pauseForCall, selectLanguage,
+    connect, start: () => init(true, !resetWarnings().length), restore: () => init(),
+    send, pauseForCall, selectLanguage, setActivity, resetWarnings,
     getLocation: () => resource('/location'),
     saveLocation: body => resource('/location', 'PUT', body),
     getBilan: () => resource('/bilan'), declareGesture,

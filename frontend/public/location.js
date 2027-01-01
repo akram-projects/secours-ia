@@ -74,7 +74,7 @@ export async function confirmLocation(input, saveLocation, getLocation) {
   }
 }
 
-export function LocationForm({open, closed, restored, getLocation, saveLocation, onRead, saving, onWriting, t}) {
+export function LocationForm({open, closed, restored, getLocation, saveLocation, onRead, saving, onWriting, setActivity, t}) {
   const h = React.createElement;
   const [saved, setSaved] = React.useState(null);
   const [draft, setDraft] = React.useState(null);
@@ -85,6 +85,11 @@ export function LocationForm({open, closed, restored, getLocation, saveLocation,
   const [readError, setReadError] = React.useState(false);
   const cancel = React.useRef(null);
   const writing = React.useRef(false);
+
+  React.useLayoutEffect(() => {
+    setActivity('placeDraft', !!draft);
+    return () => setActivity('placeDraft', false);
+  }, [draft, setActivity]);
 
   React.useEffect(() => {
     if (!open || writing.current) return;
