@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main
 import app.protocol as protocol_module
+from app.classifier import FixtureClassifier
 from app.config import Settings
 from app.main import create_app
 from app.protocol import Protocol, index_protocols, load_protocols, point_id
@@ -106,7 +107,7 @@ def test_unavailable_classifier_never_uses_french_for_a_localized_session(monkey
         message = dict(revision=0, action='message', text='Un adulte s’étouffe')
         view = client.post(path + '/turn', json=message).json()
         assert view['error_code'] == 'classifier_unavailable' and view['record'] is None
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings, classifier=FixtureClassifier())) as client:
         message['revision'] = 1
         view = client.post(path + '/turn', json=message).json()
         assert view['language'] == 'ary' and view['error_code'] == 'classifier_unavailable'

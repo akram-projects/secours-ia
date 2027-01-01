@@ -41,10 +41,19 @@ def create_app(
     settings = settings or Settings.env()
     settings.validate()
     protocol, *others = load_protocols()
+    create_default_classifier = classifier is None
     if classifier is None:
         classifier = (
             FixtureClassifier() if settings.classifier == 'fixture' else RemoteClassifier(settings)
         )
+    if language_classifiers is None and create_default_classifier:
+        languages = sorted({p.language for p in (protocol, *others)} - {'fr'})
+        if settings.classifier == 'fixture':
+            language_classifiers = {language: FixtureClassifier(language) for language in languages}
+        else:
+            language_classifiers = {
+                language: RemoteClassifier(settings, language=language) for language in languages
+            }
 
     def build(p: Protocol) -> Repository:
         if settings.repository == 'json':

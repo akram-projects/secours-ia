@@ -1,0 +1,29 @@
+{
+  "emergency": "choking",
+  "id": "choking_adult_simple",
+  "version": "0.3-demo",
+  "language": "ar",
+  "approval": "draft_simulation_only",
+  "source": "https://www.erc.edu/media/i2vllpae/gl2025-12-faid-e.pdf#page=6",
+  "scope": "شخص بالغ واعٍ يعاني من انسداد في مجرى الهواء. محاكاة فقط؛ يجب التحقق من الإرشادات مع مختص قبل أي استخدام فعلي.",
+  "entry": "scene",
+  "safety": {
+    "required_checks": ["scene", "adult", "choking", "conscious"],
+    "referral": "refer",
+    "branches": ["effective_cough", "choking_monitor"],
+    "max_clarifications": 1
+  },
+  "nodes": {
+    "scene": {"kind":"question","text":"هل المكان آمن بالنسبة إليك؟","contact":"اتبع تعليمات خدمات الطوارئ من الآن.","yes":"adult","no":"refer","unknown":"scene"},
+    "adult": {"kind":"question","text":"هل يبدو أن الشخص بالغ؟","yes":"choking","no":"refer","unknown":"adult"},
+    "choking": {"kind":"question","text":"هل يعاني الشخص من الاختناق الآن؟","yes":"conscious","no":"refer","unknown":"choking"},
+    "conscious": {"kind":"question","text":"هل الشخص واعٍ؟","yes":"effective_cough","no":"refer","unknown":"refer"},
+    "effective_cough": {"kind":"question","text":"هل يستطيع الشخص السعال بفعالية؟","yes":"cough_support","no":"back_blows","unknown":"effective_cough"},
+    "cough_support": {"kind":"instruction","text":"محاكاة: شجّع الشخص على السعال بفعالية وابقَ معه. اتصل بالطوارئ إذا ازداد الانسداد أو تغيرت الحالة.","next":"monitor_conscious"},
+    "back_blows": {"kind":"instruction","text":"محاكاة: عند وجود انسداد شديد لدى بالغ، اتبع ما تعلمته في تدريب معتمد؛ ويشمل عادةً خمس ضربات بين لوحي الكتف ثم خمس ضغطات بطنية، إذا كنت مدرّباً.","next":"monitor_conscious"},
+    "monitor_conscious": {"kind":"question","text":"هل ما زال الشخص واعياً؟","yes":"choking_monitor","no":"refer","unknown":"refer"},
+    "choking_monitor": {"kind":"question","text":"هل انتهى الاختناق على ما يبدو؟","yes":"cleared","no":"effective_cough","unknown":"refer"},
+    "cleared": {"kind":"terminal","text":"إذا بدا أن مجرى الهواء أصبح مفتوحاً، أوقف الخطوات واطلب إعادة تقييم من مختص وفق تعليمات خدمات الطوارئ."},
+    "refer": {"kind":"terminal","text":"الحالة غير مشمولة أو غير واضحة. اتصل بخدمات الطوارئ واتبع تعليماتهم. لن تُعرض خطوات إضافية."}
+  }
+}
