@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+from browser_s306 import exercise_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / 'playwright-report'
@@ -473,6 +474,7 @@ def exercise_voice(page):
         window.creations = 0;
         window.deny = true;
         window.players = [];
+        window.nativeAudio = window.Audio;
         window.AudioContext = window.webkitAudioContext = undefined;
         window.Audio = class {
             constructor() { window.players.push(this); }
@@ -512,7 +514,7 @@ def exercise_voice(page):
             if (path === '/api/transcriptions') {
                 window.spoken = options.body.get('language');
                 if (window.deferUpload) await new Promise(done => {window.finishUpload = done;});
-                return Response.json({text: 'Description à corriger'});
+                return Response.json({text: window.dictation ?? 'Description à corriger'});
             }
             if (path.endsWith('/turn')) window.turns++;
             if (path === '/api/sessions' && options.method === 'POST') window.creations++;
@@ -585,6 +587,31 @@ def exercise_voice(page):
     button('Nouvelle session').click()
     button('Nouvelle simulation').click()
     expect(message).to_be_enabled()
+
+    # L'arrêt doit précéder la boîte modale, même si elle est ensuite annulée.
+    button('Dicter').click()
+    expect(button('Arrêter et transcrire')).to_be_visible()
+    button('Nouvelle session').click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert page.evaluate('!tracks')
+    button('Annuler').click()
+    expect(message).to_have_value('')
+    message.fill(DESCRIPTION)
+    button('Envoyer').click()
+    expect(page.locator('.instruction')).to_be_visible()
+    button('Mode vocal automatique').click()
+    page.wait_for_function('players.at(-1)?.playing')
+    button('Nouvelle session').click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    page.evaluate('players.at(-1).finish()')
+    assert page.evaluate('!tracks && !players.at(-1).playing')
+    button('Annuler').click()
+    expect(button('Mode vocal automatique')).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('.instruction')).to_have_text(protocol['nodes']['scene']['text'])
+    assert page.evaluate('!tracks')
+    button('Nouvelle session').click()
+    button('Nouvelle simulation').click()
+    expect(message).to_have_value('')
     exercise_examples(page)
 
 
@@ -740,6 +767,7 @@ def main():
                 exercise(page)
                 exercise_pwa(page)
                 exercise_voice(page)
+                exercise_matrix(page, REPORT)
                 assert not errors, errors
                 browser.close()
             print(
