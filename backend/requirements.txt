@@ -5,3 +5,4 @@ pydantic==2.13.5
 langgraph==1.0.8
 faster-whisper==1.2.1
 python-multipart==0.0.37
+anyio>=4,<5

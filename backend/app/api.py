@@ -6,7 +6,9 @@ from fastapi import APIRouter, FastAPI, File, Form, Request, Response, UploadFil
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as HttpError
+from starlette.formparsers import MultiPartException
 
 from .config import Settings
 from .health import readiness
@@ -47,6 +49,8 @@ ERRORS: dict[SessionCode, tuple[int, str]] = {
 TRANSCRIBE_ERRORS: dict[TranscribeCode, tuple[int, str]] = {
     'unsupported_audio_format': (415, 'Format audio non pris en charge.'),
     'audio_too_large': (413, 'Fichier audio trop volumineux.'),
+    'audio_too_long': (413, 'Enregistrement limité à 20 secondes.'),
+    'transcript_too_long': (422, 'Transcription limitée à 500 caractères.'),
     'empty_audio': (422, 'Enregistrement audio vide ou aucune parole détectée.'),
     'invalid_audio': (422, 'Enregistrement audio illisible ou corrompu.'),
     'transcriber_timeout': (504, 'Délai de transcription dépassé.'),
@@ -103,6 +107,7 @@ def install_api(
     async def health() -> Health:
         return Health(
             languages=tuple(sessions.workflow.classifiers),
+            transcription=settings.transcriber == 'faster_whisper',
             classifier=settings.classifier,
             graph=settings.graph,
             repository=settings.repository,
@@ -172,8 +177,38 @@ def install_api(
         sessions.delete(token)
         return Response(status_code=204)
 
-    @router.post(
-        '/transcribe',
+    class AudioRoute(APIRoute):
+        """Bound the entire multipart stream before FastAPI spools files to disk."""
+
+        def get_route_handler(self):
+            handler = super().get_route_handler()
+
+            async def limited(request: Request) -> Response:
+                # Allow multipart headers and the language field in addition to the file.
+                remaining = settings.whisper_max_audio_bytes + 64 * 1024
+
+                async def receive():
+                    nonlocal remaining
+                    message = await request.receive()
+                    remaining -= len(message.get('body', b''))
+                    if remaining < 0:
+                        # Starlette closes partial uploads on a multipart error.
+                        raise MultiPartException('Upload too large')
+                    return message
+
+                try:
+                    return await handler(Request(request.scope, receive))
+                except HttpError as exc:
+                    if remaining < 0:
+                        raise TranscribeError('audio_too_large') from exc
+                    raise
+
+            return limited
+
+    uploads = APIRouter(route_class=AudioRoute)
+
+    @uploads.post(
+        '/transcriptions',
         responses={
             413: {'model': ApiError},
             415: {'model': ApiError},
@@ -183,14 +218,22 @@ def install_api(
         },
     )
     async def transcribe(
-        file: Annotated[UploadFile, File(...)],
+        audio: Annotated[UploadFile, File(...)],
         language: Annotated[Language, Form()] = 'fr',
     ) -> TranscriptionResult:
         return await transcribe_upload(
             transcriber,
-            file,
+            audio,
             language,
             max_audio_bytes=settings.whisper_max_audio_bytes,
         )
 
+    @uploads.post('/transcribe', deprecated=True)
+    async def legacy_transcribe(
+        file: Annotated[UploadFile, File(...)],
+        language: Annotated[Language, Form()] = 'fr',
+    ) -> TranscriptionResult:
+        return await transcribe(file, language)
+
+    router.include_router(uploads)
     app.include_router(router)

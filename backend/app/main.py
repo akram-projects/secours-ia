@@ -1,8 +1,9 @@
 """Wire the simulator's adapters, workflow, sessions and HTTP interface."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -22,6 +23,26 @@ from .transcribe import FasterWhisperTranscriber, FixtureTranscriber, Transcribe
 from .workflow import Workflow
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def prepare_whisper(transcriber: FasterWhisperTranscriber) -> AsyncIterator[None]:
+    """Keep the initial model download independent of text sessions and upload deadlines."""
+    async def load() -> None:
+        try:
+            async with asyncio.timeout(600):
+                await transcriber.warm_up()
+        except Exception as exc:
+            # Inference retries model loading. Text sessions remain available.
+            logger.warning('Whisper warm-up failed (%s)', type(exc).__name__)
+
+    task = asyncio.create_task(load())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 class WebMount(Mount):
@@ -69,6 +90,8 @@ def create_app(
         sessions.release_stale_reservations()
         try:
             async with AsyncExitStack() as stack:
+                if isinstance(transcriber, FasterWhisperTranscriber):
+                    await stack.enter_async_context(prepare_whisper(transcriber))
                 opened = set()
                 for adapter in (*workflow.classifiers.values(), *workflow.repositories.values()):
                     if isinstance(adapter, HttpAdapter) and id(adapter) not in opened:

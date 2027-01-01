@@ -235,7 +235,7 @@ class TranscriptionResult(BaseModel):
     """Transcript returned without interpretation or medical decision."""
 
     model_config = ConfigDict(extra='forbid', frozen=True)
-    text: str
+    text: str = Field(min_length=1, max_length=500)
     language: Language
     latency_ms: float
     audio_duration_ms: float | None = None
@@ -253,6 +253,7 @@ class Health(BaseModel):
     clinical_ready: Literal[False] = False
     dependency_checks: Literal['not_performed'] = 'not_performed'
     languages: tuple[Language, ...]
+    transcription: bool
     classifier: str
     graph: str
     repository: str

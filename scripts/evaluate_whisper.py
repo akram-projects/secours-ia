@@ -10,14 +10,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 
-from app.config import Settings
+from app.config import ROOT, Settings
 from app.models import Language
 from app.transcribe import FasterWhisperTranscriber, TranscribeError
 
@@ -81,7 +81,7 @@ async def evaluate(
     transcriber = FasterWhisperTranscriber(settings)
 
     t0 = time.perf_counter()
-    await asyncio.to_thread(transcriber._get_model)
+    await transcriber.warm_up()
     load_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     print(json.dumps({'event': 'model_loaded', 'model': model, 'compute_type': compute_type, 'load_ms': load_ms}))
 
@@ -89,7 +89,15 @@ async def evaluate(
     for lang, path in samples:
         started = time.perf_counter()
         try:
-            out = await transcriber.transcribe(path, lang)
+            with path.open('rb') as stream:
+                audio = stream.read(settings.whisper_max_audio_bytes + 1)
+            if len(audio) > settings.whisper_max_audio_bytes:
+                raise TranscribeError('audio_too_large')
+            out = await transcriber.transcribe(audio, lang)
+            if not out.text.strip():
+                raise TranscribeError('empty_audio')
+            if len(out.text.strip()) > 500:
+                raise TranscribeError('transcript_too_long')
             latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
             rtf = (
                 round(latency_ms / out.audio_duration_ms, 3)
@@ -120,16 +128,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='Benchmark Faster-Whisper on fr/ar/ary audio.')
     parser.add_argument('--audio', nargs='*', default=[], help='Samples formatted as lang=path')
     parser.add_argument('--dir', type=Path, default=None, help='Directory with fr_* / ar_* / ary_* files')
-    parser.add_argument('--model', default='small')
-    parser.add_argument('--device', default='cpu')
-    parser.add_argument('--compute-type', default='int8')
-    parser.add_argument('--model-dir', default=str(Path(tempfile.gettempdir()) / 'secoursia-whisper'))
+    parser.add_argument('--prepare', action='store_true', help='Download and load the model only')
+    parser.add_argument('--model', default=os.getenv('WHISPER_MODEL', 'small'))
+    parser.add_argument('--device', default=os.getenv('WHISPER_DEVICE', 'cpu'))
+    parser.add_argument('--compute-type', default=os.getenv('WHISPER_COMPUTE_TYPE', 'int8'))
+    parser.add_argument('--model-dir', default=os.getenv(
+        'WHISPER_MODEL_DIR', str(ROOT / 'data' / 'whisper')
+    ))
     args = parser.parse_args()
 
     samples = parse_audio_args(args.audio)
     if args.dir is not None:
         samples.extend(discover_dir_samples(args.dir))
-    if not samples:
+    if not samples and not args.prepare:
         print('No audio samples provided. Expected phrases for recording:')
         print(json.dumps(DEFAULT_REFERENCES, ensure_ascii=False, indent=2))
         return 0

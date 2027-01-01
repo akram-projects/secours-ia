@@ -1,11 +1,14 @@
 """Application settings. Only explicit environment variables are consulted."""
 
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_AUDIO_BYTES = 5 * 1024 * 1024
+MAX_AUDIO_SECONDS = 20
 
 
 @dataclass(frozen=True)
@@ -25,8 +28,8 @@ class Settings:
     whisper_device: str = 'cpu'
     whisper_compute_type: str = 'int8'
     whisper_model_dir: str = ''
-    whisper_max_audio_bytes: int = 10 * 1024 * 1024
-    whisper_timeout_seconds: float = 30.0
+    whisper_max_audio_bytes: int = MAX_AUDIO_BYTES
+    whisper_timeout_seconds: float = 18.0
 
     @classmethod
     def env(cls) -> 'Settings':
@@ -46,8 +49,8 @@ class Settings:
             whisper_device=os.getenv('WHISPER_DEVICE', 'cpu'),
             whisper_compute_type=os.getenv('WHISPER_COMPUTE_TYPE', 'int8'),
             whisper_model_dir=os.getenv('WHISPER_MODEL_DIR', str(ROOT / 'data' / 'whisper')),
-            whisper_max_audio_bytes=int(os.getenv('MAX_AUDIO_BYTES', str(10 * 1024 * 1024))),
-            whisper_timeout_seconds=float(os.getenv('TRANSCRIBE_TIMEOUT_SECONDS', '30.0')),
+            whisper_max_audio_bytes=int(os.getenv('MAX_AUDIO_BYTES', str(MAX_AUDIO_BYTES))),
+            whisper_timeout_seconds=float(os.getenv('TRANSCRIBE_TIMEOUT_SECONDS', '18.0')),
         )
 
     def validate(self) -> None:
@@ -66,7 +69,11 @@ class Settings:
             raise ValueError('Configuration Whisper invalide.')
         if self.whisper_device not in ('cpu', 'cuda', 'auto'):
             raise ValueError('Périphérique Whisper invalide.')
-        if self.whisper_max_audio_bytes <= 0 or self.whisper_timeout_seconds <= 0:
+        if (
+            not 0 < self.whisper_max_audio_bytes <= MAX_AUDIO_BYTES
+            or not math.isfinite(self.whisper_timeout_seconds)
+            or self.whisper_timeout_seconds <= 0
+        ):
             raise ValueError('Limites audio Whisper invalides.')
         if self.classifier == 'groq':
             if (
