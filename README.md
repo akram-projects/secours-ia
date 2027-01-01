@@ -25,7 +25,7 @@ Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle sessi
 
 Seul le français est disponible dans la démo. Le champ `languages` de `GET /api/health` indique les langues configurées. `POST /api/sessions` accepte un corps facultatif comme `{"language":"fr"}`. Sans ce champ, les sessions nouvelles et les anciennes sessions SQLite utilisent le français. Une langue non disponible est refusée avec le statut HTTP 422.
 
-Pour préparer l’arabe standard (`ar`) et la darija (`ary`), le serveur vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Une langue nécessite les trois parcours et un classificateur dédié. Les tests utilisent des variantes fictives. La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. Les traductions, leur relecture et la voix restent à réaliser.
+Pour préparer l’arabe standard (`ar`) et la darija (`ary`), le serveur vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Une langue nécessite les trois parcours et un classificateur dédié. Les tests utilisent des variantes fictives. La langue est conservée avec la session et les références des fiches du bilan. L’interface, les notices et les libellés du bilan restent en français. La capture au micro et la lecture des consignes sont livrées séparément dans S3-01 et S3-02.
 
 ## Démarrer avec Docker Compose
 
@@ -62,6 +62,28 @@ La deuxième commande charge et vérifie toutes les fiches des protocoles prése
 Ouvrez **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Tapez `oui` pour tester la confirmation ou utilisez les boutons.
 
 En cas de problème, consultez [l’état des services](http://127.0.0.1:8000/api/health/ready). Pour arrêter la démo en conservant les fiches, exécutez `docker compose down`.
+
+## Transcription locale (S3-03)
+
+Compose active Faster-Whisper avec le modèle multilingue `small` sur CPU en `int8`. Au démarrage, le serveur prépare le modèle en arrière-plan dans le volume `whisper_models`. Le premier téléchargement nécessite une connexion. Le parcours textuel reste disponible pendant ce temps. Si une dictée expire, réessayez après le téléchargement. Pour préparer le modèle à l’avance ou vérifier son chargement, utilisez cette commande après la construction de l’image.
+
+```bash
+docker compose run --rm --no-deps api python scripts/evaluate_whisper.py --prepare
+```
+
+Hors Compose, installez `backend/requirements.txt` et sélectionnez `TRANSCRIBER=faster_whisper`. Le mode par défaut hors Compose, `fixture`, renvoie des exemples fixes pour les tests et laisse le micro désactivé. Le champ `transcription` de `GET /api/health` indique la configuration. Cette route ne charge pas le modèle.
+
+`POST /api/transcriptions` attend un formulaire multipart avec le fichier `audio` et la langue de la session dans `language` (`fr`, `ar` ou `ary`). Pour la darija, Whisper utilise le modèle arabe et la réponse conserve `ary`. La qualité en darija reste à évaluer. L’ancienne route `/api/transcribe` avec le champ `file` reste compatible.
+
+Envoyez uniquement des enregistrements fictifs. Le serveur limite le son à **5 Mio et 20 secondes**. Il décode localement les formats du navigateur, dont WebM, Ogg et MP4, et ferme le fichier reçu avant la transcription. Le délai par défaut de 18 secondes laisse une marge avant l’expiration côté client à 20 secondes. `MAX_AUDIO_BYTES` permet de réduire la taille autorisée et `TRANSCRIBE_TIMEOUT_SECONDS` règle le délai.
+
+La réponse contient `text`, `language`, `latency_ms`, `audio_duration_ms` et `clinical_ready: false`. Une transcription vide ou supérieure à 500 caractères est refusée. Le texte reste un brouillon à vérifier avant l’envoi. La transcription seule ne modifie aucune session et n’envoie aucun son à Groq.
+
+Pour mesurer les temps de chargement et de transcription, utilisez des fichiers fictifs préfixés par `fr_`, `ar_` ou `ary_`. Le script affiche aussi le texte reconnu.
+
+```bash
+python scripts/evaluate_whisper.py --dir ./whisper_samples
+```
 
 ## Tests de l’interface
 
