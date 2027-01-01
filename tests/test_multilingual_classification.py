@@ -87,9 +87,11 @@ async def test_localized_classifier_routes_and_keeps_explicit_confirmation(
     [
         ("ar", "نزيف شديد عند شخص بالغ", "bleeding"),
         ("ar", "شخص بالغ لا يستجيب ولا يتنفس", "cardiac_arrest"),
+        ("ar", "شخص بالغ لا يستجيب ولا يتنفس بشكل طبيعي", "cardiac_arrest"),
         ("ar", "شخص بالغ يختنق", "choking"),
         ("ary", "واحد راشد كينزف بزاف", "bleeding"),
         ("ary", "واحد راشد ما كيردش وما كيتنفسش", "cardiac_arrest"),
+        ("ary", "واحد راشد ما كيردش وما كيتنفسش عادي", "cardiac_arrest"),
         ("ary", "واحد راشد كيختنق", "choking"),
     ],
 )
@@ -234,10 +236,15 @@ def test_default_demo_exposes_localized_catalog_without_external_calls(language)
     "language,text,forced_label",
     [
         ("ar", "الشخص البالغ لا ينزف", "bleeding"),
+        ("ar", "شخص بالغ لا يعاني من نزيف", "bleeding"),
+        ("ar", "الشخص البالغ لا ينزف", "choking"),
+        ("ar", "شخص بالغ لا يختنق", "bleeding"),
         ("ar", "بالغ بدون نزيف", "bleeding"),
         ("ar", "شخص بالغ توقف النزيف لديه", "bleeding"),
         ("ar", "شخص بالغ كان ينزف لكن الآن لا ينزف", "bleeding"),
         ("ary", "هاد الراشد ما كينزفش", "bleeding"),
+        ("ary", "هاد الراشد ما فيهش نزيف", "bleeding"),
+        ("ary", "هاد الراشد ما كينزفش", "choking"),
         ("ary", "هاد الراشد ماكينزفش", "bleeding"),
         ("ary", "راشد ما بقاش كينزف", "bleeding"),
         ("ary", "راشد وقف الدم ديالو", "bleeding"),
@@ -252,6 +259,8 @@ def test_default_demo_exposes_localized_catalog_without_external_calls(language)
         ("ar", "شخص بالغ لا يختنق", "choking"),
         ("ary", "هاد الراشد ما كيختنقش", "choking"),
         ("ar", "شخص بالغ واعٍ ويتنفس بشكل طبيعي", "cardiac_arrest"),
+        ("ar", "شخص بالغ يتنفس بشكل طبيعي", "cardiac_arrest"),
+        ("ar", "شخص بالغ لا يستجيب ويتنفس بشكل طبيعي", "cardiac_arrest"),
         ("ary", "واحد راشد كيتنفس عادي", "cardiac_arrest"),
     ],
 )
@@ -287,6 +296,9 @@ async def test_localized_intake_blocks_contradictory_or_unsupported_forced_label
     "language,text,expected_label",
     [
         ("ar", "شخص بالغ لا يستجيب ولا يتنفس", "cardiac_arrest"),
+        ("ar", "شخص بالغ لا يستجيب ولا يتنفس بشكل طبيعي", "cardiac_arrest"),
+        ("ar", "الشخص البالغ لا يستجيب بشكل طبيعي ولا يتنفس", "cardiac_arrest"),
+        ("ar", "شخص بالغ لا يعاني من نزيف ولا يستجيب ولا يتنفس", "cardiac_arrest"),
         ("ar", "الشخص البالغ لا ينزف، لا يستجيب ولا يتنفس", "cardiac_arrest"),
         ("ary", "واحد راشد ما كيردش وما كيتنفسش", "cardiac_arrest"),
         ("ary", "هاد الراشد ما كينزفش، ما كيردش وما كيتنفسش", "cardiac_arrest"),
@@ -325,12 +337,17 @@ async def test_localized_cardiac_negations_are_not_rejected_and_ruled_out_bleedi
     "language,description,answer,forced_answer",
     [
         ("ar", "نزيف شديد عند شخص بالغ", "لا، المكان غير آمن", "yes"),
+        ("ar", "نزيف شديد عند شخص بالغ", "المكان غير آمن", "yes"),
+        ("ar", "نزيف شديد عند شخص بالغ", "نعم، المكان غير آمن", "yes"),
+        ("ar", "نزيف شديد عند شخص بالغ", "المكان ليس آمناً", "yes"),
         ("ar", "نزيف شديد عند شخص بالغ", "لَا، اَلْمَكَانُ غَيْرُ آمِنٍ", "yes"),
         ("ar", "نزيف شديد عند شخص بالغ", "كلا، ليس كذلك", "yes"),
         ("ar", "نزيف شديد عند شخص بالغ", "نعم، المكان آمن", "no"),
         ("ar", "نزيف شديد عند شخص بالغ", "نعم، لكن المكان غير آمن", "yes"),
         ("ar", "نزيف شديد عند شخص بالغ", "نعم، عفوا، لا", "yes"),
         ("ary", "واحد راشد كينزف بزاف", "لا البلاصة ماشي آمنة", "yes"),
+        ("ary", "واحد راشد كينزف بزاف", "البلاصة ماشي آمنة", "yes"),
+        ("ary", "واحد راشد كينزف بزاف", "واخا، البلاصة ماشي آمنة", "yes"),
         ("ary", "واحد راشد كينزف بزاف", "ماشي آمنة", "yes"),
         ("ary", "واحد راشد كينزف بزاف", "واخا، البلاصة آمنة", "no"),
         ("ary", "واحد راشد كينزف بزاف", "واخا، ولكن البلاصة ماشي آمنة", "yes"),
@@ -385,11 +402,13 @@ async def test_localized_scene_answer_contradictions_never_pend_or_record(
         ("ar", "لَا أَعْرِفُ"),
         ("ar", "لا أدري"),
         ("ar", "لا أعرف، ربما"),
+        ("ar", "نعم، لست متأكدا"),
         ("ary", "ما عارفش"),
         ("ary", "ماعارفش"),
         ("ary", "مَا عَارْفْشْ"),
         ("ary", "ماعرفتش"),
         ("ary", "ماشي متأكد"),
+        ("ary", "واخا، ما عارفش"),
     ],
 )
 @pytest.mark.asyncio
@@ -434,13 +453,59 @@ async def test_localized_uncertainty_keeps_unknown_precedence_over_leading_negat
     assert view.observations == ()
 
 
+@pytest.mark.parametrize("engine", ["python", "langgraph"])
+@pytest.mark.parametrize(
+    "language,node,text",
+    [
+        ("ar", "response", "لا يستجيب"),
+        ("ar", "breathing", "لا يتنفس"),
+        ("ar", "breathing", "لَا يَتَنَفَّسُ بشكل طبيعي."),
+        ("ary", "response", "ما كيردش"),
+        ("ary", "response", "ماكيردش"),
+        ("ary", "breathing", "ما كيتنفسش"),
+        ("ary", "breathing", "ماكيتنفسش عادي"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_cardiac_restatement_requires_matching_question_and_confirmation(
+    engine, language, node, text
+):
+    if engine == "langgraph":
+        pytest.importorskip("langgraph.graph")
+    primary, extra = catalog()
+    workflow = Workflow(
+        primary, FixtureClassifier(), JsonRepository(primary), engine, extra,
+        {language: FixtureClassifier(language)},
+    )
+    session = Session(language=language, emergency="cardiac_arrest", node=node)
+    pending, view = await workflow.run(session, "message", text)
+    assert view.node == node and view.pending == "yes"
+    assert not pending.observations
+    confirmed, _ = await workflow.run(pending, "confirm")
+    assert confirmed.observations[-1]["answer"] == "yes"
+    assert confirmed.observations[-1]["question"] == view.record["text"]
+
+    other = Session(language=language, emergency="bleeding", node="breathing")
+    for state, reply in [
+        (other, text),
+        (session, text + "؟"),
+        (session, text + " ولكن تغيرت الحالة"),
+    ]:
+        interrupted, view = await workflow.run(state, "message", reply)
+        assert view.node == "refer" and view.pending is None
+        assert not interrupted.observations
+
+
 def test_word_boundaries_and_negative_question_verb_negation():
-    from app.classifier import conflicts_with_answer, norm, safety_override
+    from app.classifier import conflicts_with_answer, norm, normalize_answer, safety_override
 
     assert norm("الـطـفـل") == "الطفل"
     assert safety_override("متطفل يضحك", "intake", "ar") is None
     assert safety_override("لا ادري", "intake", "ary") is None
     assert conflicts_with_answer("لا يستجيب", "yes", "ar") is False
+    for reply in ("لا، يستجيب", "لا، يتنفس", "لا يستجيب؟", "لا يتنفس؟"):
+        for node in ("response", "breathing"):
+            assert normalize_answer(reply, "cardiac_arrest", node, "ar") == reply
     assert conflicts_with_answer("لا، المكان غير آمن", "yes", "ar") is True
     assert conflicts_with_answer("لا البلاصة ماشي آمنة", "yes", "ary") is True
     assert conflicts_with_answer("نعم، المكان آمن", "no", "ar") is True

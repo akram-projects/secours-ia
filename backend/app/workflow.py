@@ -117,7 +117,6 @@ class Workflow:
         if classifier is None:
             return {'label': 'unavailable'}
         protocols = self.protocols_for(session.language)
-        french = session.language == 'fr'
         stage: Stage = 'intake'
         question = ''
         if session.node != 'intake':
@@ -125,8 +124,7 @@ class Workflow:
             if session.pending or node.kind != 'question':
                 return {'label': 'changed'}
             stage, question = 'answer', node.text
-            if french:
-                text = normalize_answer(text, session.protocol, session.node)
+            text = normalize_answer(text, session.protocol, session.node, session.language)
 
         override = safety_override(text, stage, session.language)
         if stage == 'intake':
@@ -144,7 +142,7 @@ class Workflow:
             return {'label': 'unavailable'}
         # Plain uncertainty was handled locally. An unknown description could be a change.
         if stage == 'answer' and (
-            label == 'unknown' or conflicts_with_answer(text, label, session.language)
+            label == 'unknown' or conflicts_with_answer(text, label, session.language, session.node)
         ):
             return {'label': 'changed'}
         if stage == 'intake' and conflicts_with_emergency(text, label, session.language):
