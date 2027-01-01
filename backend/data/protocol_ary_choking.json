@@ -1,0 +1,29 @@
+{
+  "emergency": "choking",
+  "id": "choking_adult_simple",
+  "version": "0.3-demo",
+  "language": "ary",
+  "approval": "draft_simulation_only",
+  "source": "https://www.erc.edu/media/i2vllpae/gl2025-12-faid-e.pdf#page=6",
+  "scope": "راشد واعي وعندو انسداد فمجرى النفس. غير للمحاكاة؛ خاص مختص يراجع هاد التعليمات قبل أي استعمال حقيقي.",
+  "entry": "scene",
+  "safety": {
+    "required_checks": ["scene", "adult", "choking", "conscious"],
+    "referral": "refer",
+    "branches": ["effective_cough", "choking_monitor"],
+    "max_clarifications": 1
+  },
+  "nodes": {
+    "scene": {"kind":"question","text":"واش البلاصة آمنة ليك؟","contact":"تبع تعليمات الإسعاف من دابا.","yes":"adult","no":"refer","unknown":"scene"},
+    "adult": {"kind":"question","text":"واش باين بلي الشخص راشد؟","yes":"choking","no":"refer","unknown":"adult"},
+    "choking": {"kind":"question","text":"واش الشخص كيتخنق دابا؟","yes":"conscious","no":"refer","unknown":"choking"},
+    "conscious": {"kind":"question","text":"واش الشخص واعي؟","yes":"effective_cough","no":"refer","unknown":"refer"},
+    "effective_cough": {"kind":"question","text":"واش الشخص قادر يكح مزيان؟","yes":"cough_support","no":"back_blows","unknown":"effective_cough"},
+    "cough_support": {"kind":"instruction","text":"محاكاة: شجع الشخص يكح مزيان وبقا معاه. عيط للإسعاف إلا تزاد الانسداد ولا تبدلات الحالة.","next":"monitor_conscious"},
+    "back_blows": {"kind":"instruction","text":"محاكاة: إلا كان الانسداد قوي عند راشد، تبع اللي تعلمتي فالتكوين المعتمد؛ غالباً خمس ضربات بين لوحي الكتاف ومن بعد خمس ضغطات على البطن، إلا كنت متكوّن.","next":"monitor_conscious"},
+    "monitor_conscious": {"kind":"question","text":"واش الشخص مازال واعي؟","yes":"choking_monitor","no":"refer","unknown":"refer"},
+    "choking_monitor": {"kind":"question","text":"واش باين بلي الاختناق سالا؟","yes":"cleared","no":"effective_cough","unknown":"refer"},
+    "cleared": {"kind":"terminal","text":"إلا بان مجرى النفس تحل، وقف الخطوات وطلب من مختص يعاود يقيّم الحالة حسب تعليمات الإسعاف."},
+    "refer": {"kind":"terminal","text":"الحالة ما داخلاش فهاد المسار ولا ما واضحةش. عيط للإسعاف وتبع تعليماتهم. ما غاديش نعطيك خطوات أخرى."}
+  }
+}

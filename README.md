@@ -1,6 +1,6 @@
 # SecoursIA
 
-SecoursIA est une application web de simulation de premiers secours développée par l’équipe 18. Vous décrivez une situation fictive en français et suivez un parcours pour adulte (hémorragie, suspicion d’arrêt cardiaque ou étouffement).
+SecoursIA est une application web de simulation de premiers secours développée par l’équipe 18. Vous décrivez une situation fictive en français, en arabe standard ou en darija marocaine et suivez un parcours pour adulte (hémorragie, suspicion d’arrêt cardiaque ou étouffement).
 
 > **Exercice fictif uniquement.** Les consignes ne sont pas validées médicalement. N’utilisez pas de données personnelles. Le bouton **SAMU 141** ouvre le composeur avec un numéro réel. Ne lancez aucun appel pour un exercice.
 
@@ -21,19 +21,19 @@ Si un tiers a déjà appelé, utilisez directement **Un opérateur me guide** ou
 
 Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle session** supprime la précédente, y compris son bilan. Les brouillons disparaissent au rechargement. Pour les essais, utilisez des données fictives et simulez le GPS et le composeur comme dans les scripts de test du navigateur.
 
-## Interface et dictée · S3-01
+## Interface, langues et dictée
 
-Le sélecteur propose le français, l’arabe standard et la darija. L’interface et le bilan changent de langue immédiatement. Le choix est conservé dans l’onglet. Les fiches, les questions d’origine, les gestes et les saisies du témoin conservent leur texte exact. Les traductions de l’interface doivent encore être relues.
+Le sélecteur propose le français (`fr`), l’arabe standard (`ar`) et la darija marocaine (`ary`), avec passage automatique en lecture de droite à gauche (RTL) pour l’arabe et la darija. L’interface et les libellés du bilan changent de langue immédiatement et le choix est conservé dans l’onglet. Les fiches, les questions d’origine, les gestes déclarés et les saisies du témoin conservent leur texte exact. Les traductions de l’interface et des protocoles sont des brouillons de simulation, non relus ni validés médicalement ; elles doivent être revues par des personnes compétentes avant tout usage.
 
-**Langue du parcours.** La session en cours conserve sa langue. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. À la création d’une session, le client envoie à `POST /api/sessions` la langue sélectionnée si elle figure dans `languages` de `GET /api/health`, sinon le français.
+**Langues disponibles et session.** Le backend fournit les catalogues français (`fr`), arabe standard (`ar`) et darija marocaine (`ary`). Le champ `languages` de `GET /api/health` indique les langues effectivement activées : une langue n’est activée qu’avec les trois protocoles et son classificateur dédié. Les fiches conservent les identifiants, versions, sources et transitions du français.
 
-L’API accepte par exemple `{"language":"fr"}`. En l’absence de langue, les nouvelles sessions et les anciennes sessions SQLite utilisent le français. Une demande explicite pour une langue indisponible reçoit le statut HTTP 422.
+La session en cours garde sa langue jusqu’à la création d’une nouvelle session. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. À la création d’une session, le client envoie à `POST /api/sessions` la langue sélectionnée si elle figure dans `languages` de `GET /api/health`, sinon le français. L’API accepte par exemple `{"language":"ar"}`. En l’absence de langue, les nouvelles sessions et les anciennes sessions SQLite utilisent le français. Une demande explicite pour une langue indisponible reçoit le statut HTTP 422. La langue est conservée avec la session et les références des fiches du bilan.
 
-La démo propose actuellement les parcours en français. Pour activer l’arabe standard (`ar`) ou la darija (`ary`), le serveur exige les trois parcours et un classificateur dédié (S3-05 et S3-07). Il vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Les tests des variantes utilisent des données fictives.
+Avec `CLASSIFIER=fixture`, des formulations fictives limitées en français, arabe et darija permettent un essai local sans transmettre de texte à un fournisseur. Ce classificateur de démonstration ne comprend pas librement ces langues. Avec `CLASSIFIER=groq`, le texte fictif est envoyé à Groq uniquement si l’autorisation explicite correspondante (`ALLOW_SYNTHETIC_CLOUD=1`) est activée ; ses résultats ne constituent pas une validation linguistique ou médicale.
 
-**Dictée.** Lorsque le service est disponible, choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
+**Dictée.** Lorsque le service de transcription est disponible (`GET /api/health` annonce `transcription: true`), choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
 
-Le bouton de dictée est activé lorsque `GET /api/health` annonce `transcription: true`. Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
+Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service. La lecture audio et les interruptions de lecture sont livrées séparément dans S3-02.
 
 ## Démarrer avec Docker Compose
 

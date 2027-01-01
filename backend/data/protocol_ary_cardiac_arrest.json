@@ -1,0 +1,27 @@
+{
+  "emergency": "cardiac_arrest",
+  "id": "cardiac_arrest_adult_simple",
+  "version": "0.2-demo",
+  "language": "ary",
+  "approval": "draft_simulation_only",
+  "source": "https://www.resuscitationjournal.com/article/S0300-9572(25)00283-7/fulltext",
+  "scope": "راشد مفترض، البلاصة آمنة، والشخص ما كيردش وما كيتنفسش عادي. هاد المسار غير للمحاكاة؛ فالواقع خاص تتبع تعليمات موظف الإسعاف والمهنيين.",
+  "entry": "scene",
+  "safety": {
+    "required_checks": ["scene", "adult", "response", "breathing"],
+    "referral": "refer",
+    "branches": ["cpr_monitor"],
+    "max_clarifications": 1
+  },
+  "nodes": {
+    "scene": {"kind":"question","text":"واش البلاصة آمنة ليك؟","contact":"عيط للإسعاف ولا طلب من شي واحد آخر يعيط دابا.","yes":"adult","no":"refer","unknown":"scene"},
+    "adult": {"kind":"question","text":"واش باين بلي الشخص راشد؟","yes":"response","no":"refer","unknown":"adult"},
+    "response": {"kind":"question","text":"واش الشخص ما كيردش وما كيتفاعلش ملي كتنادي عليه ولا كتحاول تنبهو؟","yes":"breathing","no":"refer","unknown":"response"},
+    "breathing": {"kind":"question","text":"واش الشخص ما كيتنفسش، ولا النفس ديالو ماشي عادي بحال شهقات متقطعة؟","yes":"cpr_start","no":"refer","unknown":"breathing"},
+    "cpr_start": {"kind":"instruction","text":"محاكاة: بدا الإنعاش حسب تعليمات موظف الإسعاف، بالتناوب بين الضغطات على الصدر والنفخات إلا كنت متكوّن والتجهيز متوفر.","next":"cpr_monitor"},
+    "cpr_monitor": {"kind":"question","text":"واش الشخص ولا كيتنفس عادي وكيرد دابا؟","yes":"recovery","no":"cpr_continue","unknown":"refer"},
+    "cpr_continue": {"kind":"instruction","text":"محاكاة: كمل الإنعاش بلا توقف وتبع دابا تعليمات موظف الإسعاف ولا المهنيين.","next":"cpr_monitor"},
+    "recovery": {"kind":"terminal","text":"إلا ولا الشخص كيتنفس عادي وكيرد، وقف هاد المسار وخلي المهنيين يتكلفو بالرعاية. ما تخليهش بوحدو وانت كتسنى."},
+    "refer": {"kind":"terminal","text":"الحالة ما داخلاش فهاد المسار ولا ما واضحةش. عيط للإسعاف وتبع تعليماتهم. ما غاديش نعطيك خطوات أخرى."}
+  }
+}
