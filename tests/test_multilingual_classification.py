@@ -499,6 +499,8 @@ async def test_cardiac_restatement_requires_matching_question_and_confirmation(
 def test_word_boundaries_and_negative_question_verb_negation():
     from app.classifier import conflicts_with_answer, norm, normalize_answer, safety_override
 
+    assert FixtureClassifier.normalize_choice("كيرد", "cardiac_arrest", "response", "ary") == "لا"
+    assert FixtureClassifier.normalize_choice("لا، يستجيب", "cardiac_arrest", "response", "ar") == "لا، يستجيب"
     assert norm("الـطـفـل") == "الطفل"
     assert safety_override("متطفل يضحك", "intake", "ar") is None
     assert safety_override("لا ادري", "intake", "ary") is None
@@ -612,3 +614,62 @@ def test_full_nine_matrix_reload_confirmation_and_report_language(
         assert bilan["confirmed_observations"][0]["language"] == language
         assert bilan["confirmed_observations"][0]["question"] == scene_question
         assert bilan["confirmed_observations"][0]["answer"] == "yes"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["python", "langgraph"])
+@pytest.mark.parametrize(
+    "language,emergency,node,positive,negative",
+    [
+        ("fr", "bleeding", "object", "Aucun objet fiché dans la plaie", "Un objet est fiché dans la plaie"),
+        ("fr", "cardiac_arrest", "response", "Elle ne réagit pas", "Elle réagit"),
+        ("fr", "cardiac_arrest", "breathing", "Respiration absente ou anormale", "Elle respire normalement"),
+        ("ar", "bleeding", "object", "لا يوجد جسم مغروس في الجرح", "يوجد جسم مغروس في الجرح"),
+        ("ar", "cardiac_arrest", "response", "لا يستجيب", "يستجيب"),
+        ("ar", "cardiac_arrest", "breathing", "لا يتنفس أو تنفسه غير طبيعي", "يتنفس بشكل طبيعي"),
+        ("ary", "bleeding", "object", "ما كاين حتى شي حاجة مغروسة فالجرح", "كاينة شي حاجة مغروسة فالجرح"),
+        ("ary", "cardiac_arrest", "response", "ما كيردش", "كيردّ"),
+        ("ary", "cardiac_arrest", "breathing", "ما كيتنفسش ولا النفس ديالو ماشي عادي", "كيتنفس عادي"),
+    ],
+)
+async def test_fixture_choice_requires_exact_question_and_confirmation(
+    engine, language, emergency, node, positive, negative
+):
+    if engine == "langgraph":
+        pytest.importorskip("langgraph.graph")
+    primary, extra = catalog()
+    workflow = Workflow(
+        primary, FixtureClassifier(), JsonRepository(primary), engine, extra,
+        {language: FixtureClassifier(language)},
+    )
+    current = Session(language=language, emergency=emergency, node=node)
+    other = Session(language=language, emergency="bleeding", node="breathing")
+    for phrase, action in [(positive, "yes"), (negative, "no")]:
+        pending, view = await workflow.run(current, "message", phrase + ".")
+        assert view.node == node and view.pending == action and not view.observations
+        confirmed, _ = await workflow.run(pending, "confirm")
+        direct, _ = await workflow.run(current, action)
+        assert confirmed.node == direct.node
+        assert confirmed.observations == direct.observations
+        rejected, _ = await workflow.run(pending, "reject")
+        assert not rejected.observations and not rejected.pending
+        for state, text in [(other, phrase), (current, phrase + "?"), (current, phrase + " + autre symptôme")]:
+            interrupted, view = await workflow.run(state, "message", text)
+            assert view.node == "refer" and not interrupted.pending and not interrupted.observations
+
+
+@pytest.mark.asyncio
+async def test_other_classifiers_keep_original_text_for_contextual_choice():
+    received = []
+
+    class OtherClassifier:
+        async def classify(self, text, stage, question=""):
+            received.append(text)
+            return "unknown"
+
+    primary, extra = catalog()
+    workflow = Workflow(primary, OtherClassifier(), JsonRepository(primary), "python", extra)
+    current = Session(emergency="cardiac_arrest", node="response")
+    _, view = await workflow.run(current, "message", "Elle ne réagit pas")
+    assert received == ["Elle ne réagit pas"]
+    assert view.node == "refer" and not view.pending

@@ -7,6 +7,7 @@ from .classifier import (
     COMPATIBLE,
     LABELS,
     Classifier,
+    FixtureClassifier,
     Stage,
     conflicts_with_answer,
     conflicts_with_emergency,
@@ -124,6 +125,8 @@ class Workflow:
             if session.pending or node.kind != 'question':
                 return {'label': 'changed'}
             stage, question = 'answer', node.text
+            if isinstance(classifier, FixtureClassifier):
+                text = classifier.normalize_choice(text, session.protocol, session.node, session.language)
             text = normalize_answer(text, session.protocol, session.node, session.language)
 
         override = safety_override(text, stage, session.language)
