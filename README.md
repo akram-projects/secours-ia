@@ -25,11 +25,15 @@ Le lieu confirmé est conservé par le serveur avec la session. **Nouvelle sessi
 
 Le sélecteur propose le français, l’arabe standard et la darija. L’interface et le bilan changent de langue immédiatement. Le choix est conservé dans l’onglet. Les fiches, les questions d’origine, les gestes et les saisies du témoin conservent leur texte exact. Les traductions de l’interface doivent encore être relues.
 
-**Langue du parcours.** La session en cours conserve sa langue. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. Pour la prochaine session, le client utilise la langue sélectionnée si elle figure dans `GET /api/health` sous `languages`, sinon le français. Il la précise dans `POST /api/sessions` via `{"language":"fr"}`, `ar` ou `ary`. La démo propose actuellement les parcours en français. S3-05 et S3-07 doivent fournir les classificateurs et les fiches correspondantes. Les tests des variantes utilisent des données fictives.
+**Langue du parcours.** La session en cours conserve sa langue. Si elle diffère de celle de l’interface, un rappel indique dans quelle langue répondre. À la création d’une session, le client envoie à `POST /api/sessions` la langue sélectionnée si elle figure dans `languages` de `GET /api/health`, sinon le français.
+
+L’API accepte par exemple `{"language":"fr"}`. En l’absence de langue, les nouvelles sessions et les anciennes sessions SQLite utilisent le français. Une demande explicite pour une langue indisponible reçoit le statut HTTP 422.
+
+La démo propose actuellement les parcours en français. Pour activer l’arabe standard (`ar`) ou la darija (`ary`), le serveur exige les trois parcours et un classificateur dédié (S3-05 et S3-07). Il vérifie les identifiants, les versions, les sources et les transitions de chaque variante par rapport au français. Les tests des variantes utilisent des données fictives.
 
 **Dictée.** Lorsque le service est disponible, choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
 
-**Accord à confirmer avec S3-03.** Le bouton est désactivé tant que `GET /api/health` n’annonce pas `transcription: true`. L’adaptateur provisoire de `frontend/public/capture.js` prévoit `POST /api/transcriptions` en multipart avec `audio` (format natif du navigateur) et `language` (langue du parcours). Il attend `{"text":"…"}`. La capture est limitée à 20 secondes et l’envoi à 5 Mio. Le client ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
+Le bouton de dictée est activé lorsque `GET /api/health` annonce `transcription: true`. Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
 
 ## Démarrer avec Docker Compose
 
@@ -66,6 +70,28 @@ La deuxième commande charge et vérifie toutes les fiches des protocoles prése
 Ouvrez **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Cliquez sur **Essayer un exemple**, puis sur **Envoyer**. La première question attendue est « La scène est-elle sûre pour vous ? ». Tapez `oui` pour tester la confirmation ou utilisez les boutons.
 
 En cas de problème, consultez [l’état des services](http://127.0.0.1:8000/api/health/ready). Pour arrêter la démo en conservant les fiches, exécutez `docker compose down`.
+
+## Transcription locale (S3-03)
+
+Compose active Faster-Whisper avec le modèle multilingue `small` sur CPU en `int8`. Au démarrage, le serveur prépare le modèle en arrière-plan dans le volume `whisper_models`. Le premier téléchargement nécessite une connexion. Le parcours textuel reste disponible pendant ce temps. Si une dictée expire, réessayez après le téléchargement. Pour préparer le modèle à l’avance ou vérifier son chargement, utilisez cette commande après la construction de l’image.
+
+```bash
+docker compose run --rm --no-deps api python scripts/evaluate_whisper.py --prepare
+```
+
+Hors Compose, installez `backend/requirements.txt` et sélectionnez `TRANSCRIBER=faster_whisper`. Le mode par défaut hors Compose, `fixture`, renvoie des exemples fixes pour les tests et laisse le micro désactivé. Le champ `transcription` de `GET /api/health` indique la configuration. Cette route ne charge pas le modèle.
+
+`POST /api/transcriptions` attend un formulaire multipart avec le fichier `audio` et la langue de la session dans `language` (`fr`, `ar` ou `ary`). Pour la darija, Whisper utilise le modèle arabe et la réponse conserve `ary`. La qualité en darija reste à évaluer. L’ancienne route `/api/transcribe` avec le champ `file` reste compatible.
+
+Envoyez uniquement des enregistrements fictifs. Le serveur limite le son à **5 Mio et 20 secondes**. Il décode localement les formats du navigateur, dont WebM, Ogg et MP4, et ferme le fichier reçu avant la transcription. Le délai par défaut de 18 secondes laisse une marge avant l’expiration côté client à 20 secondes. `MAX_AUDIO_BYTES` permet de réduire la taille autorisée et `TRANSCRIBE_TIMEOUT_SECONDS` règle le délai.
+
+La réponse contient `text`, `language`, `latency_ms`, `audio_duration_ms` et `clinical_ready: false`. Une transcription vide ou supérieure à 500 caractères est refusée. Le texte reste un brouillon à vérifier avant l’envoi. La transcription seule ne modifie aucune session et n’envoie aucun son à Groq.
+
+Pour mesurer les temps de chargement et de transcription, utilisez des fichiers fictifs préfixés par `fr_`, `ar_` ou `ary_`. Le script affiche aussi le texte reconnu.
+
+```bash
+python scripts/evaluate_whisper.py --dir ./whisper_samples
+```
 
 ## Tests de l’interface
 

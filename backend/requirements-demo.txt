@@ -2,3 +2,7 @@ fastapi==0.128.2
 uvicorn==0.48.0
 httpx==0.28.1
 pydantic==2.13.5
+python-multipart==0.0.37
+anyio>=4,<5
+av>=11
+numpy>=1.26

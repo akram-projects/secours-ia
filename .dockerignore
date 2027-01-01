@@ -5,6 +5,7 @@
 .venv
 .pytest_cache
 playwright-report/
+backend/data/whisper/
 *.db
 *.db-wal
 *.db-shm
