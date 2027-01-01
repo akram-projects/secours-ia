@@ -33,7 +33,17 @@ Avec `CLASSIFIER=fixture`, des formulations fictives limitées en français, ara
 
 **Dictée.** Lorsque le service de transcription est disponible (`GET /api/health` annonce `transcription: true`), choisissez **Dicter une réponse**, autorisez le micro puis utilisez **Arrêter et transcrire**. Relisez le brouillon, corrigez-le et appuyez sur **Envoyer**. La dictée ne valide aucune réponse. Écrire, annuler, changer de langue, quitter la page ou interrompre le parcours annule la capture ou la transcription en cours. La saisie manuelle reste disponible.
 
-Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service. La lecture audio et les interruptions de lecture sont livrées séparément dans S3-02.
+Le navigateur demande l’arrêt de l’enregistrement après 19,5 secondes pour garder une marge avant la limite de 20 secondes du serveur. Il envoie uniquement le son et la langue du parcours à `POST /api/transcriptions` et ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
+
+## Lecture et interruptions · S3-02
+
+**Activer le mode vocal** permet de dicter la description initiale et de lire les questions et les consignes disponibles. Le micro peut s’ouvrir après la fin d’une question. Une consigne, une confirmation en attente ou un échec de lecture ne déclenchent aucune écoute automatique. **Répéter la fiche** interrompt le micro avant la lecture. La dictée manuelle reste possible lorsque le service de transcription est disponible.
+
+La détection de fin de parole analyse le niveau sonore dans le navigateur. Après environ 1,1 seconde de silence suivant la parole, le brouillon est demandé au service de transcription. Une absence de parole détectée pendant 6 secondes annule la capture. Si l’analyse audio est indisponible, utilisez **Arrêter et transcrire**. Ces seuils restent à éprouver sur téléphone et en milieu bruyant.
+
+Un changement d’étape annule les opérations précédentes. L’appel, le relais, la clôture, le changement de langue et le passage en arrière-plan coupent le son et désactivent le mode vocal. La reprise est volontaire. Aucun enregistrement de l’utilisateur n’est mis en cache.
+
+**Enregistrements S3-08.** La branche S3-02 fournit un manifeste vide dans `frontend/public/audio-manifest.js`. Sur la branche qui contient aussi les enregistrements et le script S3-08, exécutez `python scripts/audio_manifest.py --write` depuis la racine après chaque modification du catalogue audio. Conservez le manifeste généré avec les enregistrements correspondants. Chaque entrée de `recordings` doit associer exactement `protocol_id`, `version`, `language` et `node_id` à un champ `file` relatif au dossier `frontend/public/audio/`. La disponibilité dépend de la langue de la session. Une fiche sans correspondance unique reste lisible à l’écran et ne déclenche aucune écoute automatique. Aucun fichier de remplacement n’est généré. Les tests injectent des références fictives et simulent le lecteur.
 
 ## Démarrer avec Docker Compose
 

@@ -129,10 +129,10 @@ export function Gesture({declareGesture, view, writing, onWriting, t}) {
       h('button', {disabled: writing, onClick: () => setStatus('confirm')}, t.gesture)));
 }
 
-export function Responses({view, health, send, t}) {
+export function Responses({view, health, send, t, mode}) {
   const [text, setText] = React.useState('');
   const field = React.useRef(null);
-  const voice = useVoice({view, health, t, setText, field});
+  const voice = useVoice({view, health, t, setText, field, mode});
   function edit(value) {
     voice.cancel();
     setText(value);

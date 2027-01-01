@@ -89,6 +89,8 @@ main { margin-top: .6rem; }
 .languages p { margin-block: .45rem; }
 .voice { color: var(--muted); font-size: .925rem; }
 .voice .tools { margin-bottom: .25rem; }
+.voice .tools button { flex: 1 1 auto; }
+.voice .tools button[aria-pressed="true"] { background: var(--wash); border-color: var(--teal); }
 .voice [role="status"]:not(:empty) { color: var(--ink); margin-top: .4rem; font-weight: 600; }
 :root[dir="rtl"] h1 { letter-spacing: normal; line-height: 1.55; }
 :root[dir="rtl"] .actions svg { transform: scaleX(-1); }

@@ -75,8 +75,10 @@ test('le bouton d’exemple suit la langue de session sans envoyer de tour', asy
       };
       globalThis.React.useRef = () => fieldRef;
       globalThis.React.useLayoutEffect = () => {};
+      globalThis.React.useMemo = factory => factory();
       const tree = Responses({
         view, health: {classifier: 'fixture', transcription: false},
+        mode: {active: false, microphoneDenied: {current: false}},
         send: () => { sent++; }, t,
       });
       const buttons = findElements(tree, el => el.type === 'button' && el.props.className === 'example');
