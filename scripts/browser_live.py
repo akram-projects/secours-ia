@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / 'playwright-report'
 URL = 'http://127.0.0.1:8765'
 DESCRIPTION = 'Un adulte saigne abondamment du bras'
+NO_OBJECT = 'Aucun objet fiché dans la plaie'
 CHANGE = 'La situation a changé'
 CALL = 'SAMU 141 (Maroc) · Ouvrir le composeur'
 RESUME = 'Reprendre sans guidage professionnel'
@@ -135,7 +136,7 @@ def exercise(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     expect(message).to_be_in_viewport()
     page.screenshot(path=str(REPORT / 'ui-start.png'), full_page=True)
-    button('Essayer un exemple').click()
+    button('Hémorragie').click()
     expect(message).to_have_value(DESCRIPTION)
     message.press('Enter')
     check_step('scene')
@@ -153,7 +154,7 @@ def exercise(page):
     button('Confirmer « Oui »').click()
     for node in ['adult', 'breathing', 'wound', 'object']:
         check_step(node)
-        button('Oui').click()
+        button(NO_OBJECT if node == 'object' else 'Oui').click()
     check_step('pressure')
     expect(page.get_by_text('Simulation uniquement', exact=True)).to_be_visible()
     expect(button(CHANGE)).to_be_enabled()
@@ -204,10 +205,10 @@ def exercise(page):
     # Audit regression: the preceding checks no longer qualify this user for a gesture.
     reach_object()
     message.fill('Il ne respire plus')
-    expect(button('Oui')).to_be_disabled()
+    expect(button(NO_OBJECT)).to_be_disabled()
     button('Envoyer').click()
     check_step('refer')
-    expect(button('Oui')).to_have_count(0)
+    expect(button(NO_OBJECT)).to_have_count(0)
     expect(button('Suite')).to_have_count(0)
     button(CHANGE).click()
     expect(current).to_contain_text('Décrivez la situation actuelle')
@@ -221,7 +222,7 @@ def exercise(page):
     # Delay a committed instruction so the change must recover from HTTP 409.
     reach_object()
     hold_response('yes')
-    button('Oui').click()
+    button(NO_OBJECT).click()
     page.wait_for_function("typeof window.releaseReply === 'function'")
     button(CHANGE).click()
     expect(current).to_contain_text('Décrivez la situation actuelle')
@@ -232,7 +233,7 @@ def exercise(page):
 
     for node in ['scene', 'adult', 'breathing', 'wound', 'object']:
         check_step(node)
-        button('Oui').click()
+        button(NO_OBJECT if node == 'object' else 'Oui').click()
     check_step('pressure')
     send('La situation a changé')
     check_step('refer')
@@ -548,7 +549,7 @@ def exercise_voice(page):
         page.locator('dialog .primary').click()
         textbox = page.locator('.composer textarea')
         expect(textbox).to_be_enabled()
-        page.locator('button.example').click()
+        button('نزيف').click()
         expect(textbox).to_have_value(expected_example)
         assert page.evaluate('window.turns === 0')
         textbox.fill('')

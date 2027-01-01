@@ -181,12 +181,19 @@ textarea {
 textarea::placeholder { color: #62747d; opacity: 1; }
 .composer button { flex: none; width: 46px; padding-inline: 0; }
 .composer button span { display: none; }
-.example {
+.examples {
   display: flex;
-  margin: .7rem auto 0;
-  color: var(--teal);
+  flex-wrap: wrap;
+  gap: .4rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: .85rem 0;
   font-size: .9rem;
 }
+.examples legend { color: var(--muted); padding: 0 0 .4rem; }
+.examples svg { vertical-align: middle; margin-inline-end: .4rem; }
+.example { flex: 1 1 auto; padding-inline: .6rem; background: var(--wash); color: var(--teal); }
 .recent { margin-top: 1.25rem; border-top: 1px solid var(--line); }
 .handover { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; font-size: .9rem; }
 .handover p { color: var(--muted); }

@@ -48,12 +48,7 @@ function findElements(node, predicate, out = []) {
   return out;
 }
 
-test('le bouton d’exemple suit la langue de session sans envoyer de tour', async () => {
-  assert.deepEqual(examples, {
-    fr: 'Un adulte saigne abondamment du bras',
-    ar: 'نزيف شديد عند شخص بالغ',
-    ary: 'واحد راشد كينزف بزاف',
-  });
+test('exemples dans la langue du parcours et réponses dans celle de l’interface', async () => {
   const previousReact = globalThis.React;
   try {
     globalThis.React = {
@@ -66,7 +61,7 @@ test('le bouton d’exemple suit la langue de session sans envoyer de tour', asy
       let stateIndex = 0;
       const updates = [];
       let focused = 0;
-      let sent = 0;
+      const sent = [];
       const fieldRef = {current: {focus() { focused++; }}};
       globalThis.React.useState = init => {
         const i = stateIndex++;
@@ -79,10 +74,11 @@ test('le bouton d’exemple suit la langue de session sans envoyer de tour', asy
       const tree = Responses({
         view, health: {classifier: 'fixture', transcription: false},
         mode: {active: false, microphoneDenied: {current: false}},
-        send: () => { sent++; }, t,
+        send: action => sent.push(action), t,
       });
       const buttons = findElements(tree, el => el.type === 'button' && el.props.className === 'example');
-      return {buttons, updates, get focused() { return focused; }, get sent() { return sent; }};
+      const choices = findElements(tree, el => el.type === 'button' && view.options.includes(el.props.key));
+      return {buttons, updates, choices, sent, get focused() { return focused; }};
     };
 
     const cases = [
@@ -92,17 +88,47 @@ test('le bouton d’exemple suit la langue de session sans envoyer de tour', asy
       [{node: 'intake', options: ['message']}, ui('ary'), examples.fr],
     ];
     for (const [view, t, expected] of cases) {
-      const result = renderResponses({view, t});
-      assert.equal(result.buttons.length, 1);
-      assert.ok(result.buttons[0].props.children.includes(t.example));
-      result.buttons[0].props.onClick();
-      assert.deepEqual(result.updates.filter(([i]) => i === 0), [[0, expected]]);
-      assert.equal(result.focused, 1);
-      assert.equal(result.sent, 0);
+      assert.deepEqual(Object.keys(expected), ['bleeding', 'cardiac_arrest', 'choking']);
+      for (const [incident, description] of Object.entries(expected)) {
+        const result = renderResponses({view, t});
+        assert.equal(result.buttons.length, 3);
+        const button = result.buttons.find(el => el.props.children.includes(t[incident]));
+        assert.equal(button.props.type, 'button');
+        button.props.onClick();
+        assert.deepEqual(result.updates.filter(([i]) => i === 0), [[0, description]]);
+        assert.equal(result.focused, 1);
+        assert.deepEqual(result.sent, []);
+      }
+    }
+
+    for (const code of Object.keys(languages)) {
+      const t = ui(code);
+      for (const [protocol_id, node_id, yes, no] of [
+        ['bleeding_adult_simple', 'object', t.noObject, t.embeddedObject],
+        ['cardiac_arrest_adult_simple', 'response', t.unresponsive, t.responsive],
+        ['cardiac_arrest_adult_simple', 'breathing', t.abnormalBreathing, t.normalBreathing],
+        ['bleeding_adult_simple', 'breathing', t.yes, t.no],
+      ]) {
+        const record = {protocol_id, node_id, kind: 'question', language: code};
+        const options = ['yes', 'no', 'unknown'];
+        const {choices, sent} = renderResponses({view: {record, options}, t});
+        assert.deepEqual(choices.map(btn => btn.props.children[0]), [yes, no, t.unknown]);
+        for (const choice of choices) choice.props.onClick();
+        assert.deepEqual(sent, options);
+        for (const [pending, label] of Object.entries({yes, no})) {
+          const view = {record, pending, options: ['confirm', 'reject']};
+          const result = renderResponses({view, t});
+          assert.deepEqual(result.choices.map(btn => btn.props.children[0]), [t.confirm + ' « ' + label + ' »', t.reject]);
+          assert.deepEqual(result.sent, []);
+          result.choices[0].props.onClick();
+          assert.deepEqual(result.sent, ['confirm']);
+        }
+      }
     }
 
     // Langue inconnue, brouillon déjà présent ou hors accueil : aucun bouton d'exemple.
     for (const args of [
+      {view: {node: 'intake', options: ['message'], language: 'fr'}, t: ui('fr'), initialText: ' '},
       {view: {node: 'intake', options: ['message'], language: 'xx'}, t: ui('fr')},
       {view: {node: 'intake', options: ['message'], language: 'ar'}, t: ui('ar'), initialText: 'brouillon'},
       {view: {node: 'scene', options: ['message'], language: 'ar'}, t: ui('ar')},

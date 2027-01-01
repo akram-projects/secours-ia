@@ -2,12 +2,40 @@
 // restent toujours dans leur langue d'origine.
 export const languages = {fr: 'Français', ar: 'العربية', ary: 'الدارجة المغربية'};
 
-// Exemples d'hémorragie vérifiés pour chaque langue de session.
+// Descriptions fictives reconnues par le classificateur de démonstration.
 export const examples = {
-  fr: 'Un adulte saigne abondamment du bras',
-  ar: 'نزيف شديد عند شخص بالغ',
-  ary: 'واحد راشد كينزف بزاف',
+  fr: {
+    bleeding: 'Un adulte saigne abondamment du bras',
+    cardiac_arrest: 'Un adulte ne respire plus',
+    choking: 'Un adulte s’étouffe',
+  },
+  ar: {
+    bleeding: 'نزيف شديد عند شخص بالغ',
+    cardiac_arrest: 'شخص بالغ لا يستجيب ولا يتنفس',
+    choking: 'شخص بالغ يختنق',
+  },
+  ary: {
+    bleeding: 'واحد راشد كينزف بزاف',
+    cardiac_arrest: 'واحد راشد ما كيردش وما كيتنفسش',
+    choking: 'واحد راشد كيختنق',
+  },
 };
+
+// Le même nœud « breathing » a des sens différents selon la fiche.
+const observations = {
+  bleeding_adult_simple: {
+    object: {yes: 'noObject', no: 'embeddedObject'},
+  },
+  cardiac_arrest_adult_simple: {
+    response: {yes: 'unresponsive', no: 'responsive'},
+    breathing: {yes: 'abnormalBreathing', no: 'normalBreathing'},
+  },
+};
+
+export function answerLabel(record, action, t) {
+  const label = observations[record?.protocol_id]?.[record?.node_id]?.[action];
+  return t[label || action];
+}
 
 const labels = {
   language: ['Langue de l’interface', 'لغة الواجهة', 'اللغة ديال الواجهة'],
@@ -43,6 +71,12 @@ const labels = {
   welcome: ['Que se passe-t-il ?', 'ماذا يحدث؟', 'شنو واقع؟'],
   relay: ['Relais professionnel', 'تولّي المختصين للمساعدة', 'التكفل ديال المختصين'],
   relayOptions: ['Relais professionnel ou fin de l’assistance', 'تولّي المختصين أو إنهاء المساعدة', 'التكفل ديال المختصين ولا نهاية المساعدة'],
+  noObject: ['Aucun objet fiché dans la plaie', 'لا يوجد جسم مغروس في الجرح', 'ما كاين حتى شي حاجة مغروسة فالجرح'],
+  embeddedObject: ['Un objet est fiché dans la plaie', 'يوجد جسم مغروس في الجرح', 'كاينة شي حاجة مغروسة فالجرح'],
+  unresponsive: ['Elle ne réagit pas', 'لا يستجيب', 'ما كيردش'],
+  responsive: ['Elle réagit', 'يستجيب', 'كيردّ'],
+  abnormalBreathing: ['Respiration absente ou anormale', 'لا يتنفس أو تنفسه غير طبيعي', 'ما كيتنفسش ولا النفس ديالو ماشي عادي'],
+  normalBreathing: ['Elle respire normalement', 'يتنفس بشكل طبيعي', 'كيتنفس عادي'],
   yes: ['Oui', 'نعم', 'إيه'],
   no: ['Non', 'لا', 'لا'],
   unknown: ['Je ne sais pas', 'لا أعرف', 'ما عرفت'],

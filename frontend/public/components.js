@@ -1,5 +1,5 @@
 import {useVoice, VoiceControls} from './voice.js';
-import {examples} from './i18n.js';
+import {answerLabel, examples} from './i18n.js';
 
 const h = React.createElement;
 
@@ -175,7 +175,7 @@ export function Responses({view, health, send, t, mode, setActivity}) {
   const reportOnly = view.pending || view.record?.kind === 'instruction';
   const intake = view.node === 'intake';
   const sessionLanguage = view.language || 'fr';
-  const sample = Object.hasOwn(examples, sessionLanguage) ? examples[sessionLanguage] : null;
+  const samples = Object.hasOwn(examples, sessionLanguage) ? examples[sessionLanguage] : null;
   const message = text.trim();
   function submit(event) {
     event.preventDefault();
@@ -187,7 +187,8 @@ export function Responses({view, health, send, t, mode, setActivity}) {
       actions.map(action => h('button', {
         key: action, disabled: !!message, onClick: () => send(action),
         className: ['resume', 'confirm', 'next'].includes(action) ? 'primary' : '',
-      }, action === 'confirm' ? t.confirm + ' « ' + t[view.pending] + ' »' : t[action],
+      }, action === 'confirm' ? t.confirm + ' « ' + answerLabel(view.record, view.pending, t) + ' »'
+        : answerLabel(view.record, action, t),
       action === 'next' && icon('arrow')))),
     view.options.includes('message') && h('form', {onSubmit: submit},
       reportOnly && h('p', {id: 'hint'}, t.interrupts),
@@ -207,10 +208,12 @@ export function Responses({view, health, send, t, mode, setActivity}) {
         h('small', {id: 'privacy'}, health?.classifier === 'groq' && t.cloud + ' ',
           t.privacy),
         text.length >= 450 && h('small', null, text.length + ' / 500')),
-      h(VoiceControls, {voice, t, draft: !!text}),
-      intake && !message && sample && h('button', {type: 'button', className: 'example',
-        onClick: () => { edit(sample); field.current.focus(); }},
-        icon('example'), t.example)));
+      intake && !text && samples && h('fieldset', {className: 'examples'},
+        h('legend', null, icon('example'), t.example),
+        Object.entries(samples).map(([incident, sample]) =>
+          h('button', {key: incident, type: 'button', className: 'example',
+            onClick: () => { edit(sample); field.current.focus(); }}, t[incident]))),
+      h(VoiceControls, {voice, t, draft: !!text})));
 }
 
 export function Recent({replies, t}) {
