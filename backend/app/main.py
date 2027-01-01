@@ -1,8 +1,9 @@
 """Wire the simulator's adapters, workflow, sessions and HTTP interface."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -18,9 +19,30 @@ from .http_client import HttpAdapter
 from .models import ApiError, Language
 from .protocol import JsonRepository, Protocol, QdrantRepository, Repository, load_protocols
 from .sessions import SessionService
+from .transcribe import FasterWhisperTranscriber, FixtureTranscriber, Transcriber
 from .workflow import Workflow
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def prepare_whisper(transcriber: FasterWhisperTranscriber) -> AsyncIterator[None]:
+    """Keep the initial model download independent of text sessions and upload deadlines."""
+    async def load() -> None:
+        try:
+            async with asyncio.timeout(600):
+                await transcriber.warm_up()
+        except Exception as exc:
+            # Inference retries model loading. Text sessions remain available.
+            logger.warning('Whisper warm-up failed (%s)', type(exc).__name__)
+
+    task = asyncio.create_task(load())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 class WebMount(Mount):
@@ -37,6 +59,7 @@ def create_app(
     classifier: Classifier | None = None,
     repository: Repository | None = None,
     language_classifiers: Mapping[Language, Classifier] | None = None,
+    transcriber: Transcriber | None = None,
 ) -> FastAPI:
     settings = settings or Settings.env()
     settings.validate()
@@ -54,6 +77,12 @@ def create_app(
             language_classifiers = {
                 language: RemoteClassifier(settings, language=language) for language in languages
             }
+    if transcriber is None:
+        transcriber = (
+            FixtureTranscriber()
+            if settings.transcriber == 'fixture'
+            else FasterWhisperTranscriber(settings)
+        )
 
     def build(p: Protocol) -> Repository:
         if settings.repository == 'json':
@@ -70,6 +99,8 @@ def create_app(
         sessions.release_stale_reservations()
         try:
             async with AsyncExitStack() as stack:
+                if isinstance(transcriber, FasterWhisperTranscriber):
+                    await stack.enter_async_context(prepare_whisper(transcriber))
                 opened = set()
                 for adapter in (*workflow.classifiers.values(), *workflow.repositories.values()):
                     if isinstance(adapter, HttpAdapter) and id(adapter) not in opened:
@@ -100,7 +131,7 @@ def create_app(
         response.headers['X-Frame-Options'] = 'DENY'
         return response
 
-    install_api(app, settings, sessions)
+    install_api(app, settings, sessions, transcriber)
     web = ROOT.parent / 'frontend' / 'public'
     if not web.is_dir():
         web = ROOT / 'web'
