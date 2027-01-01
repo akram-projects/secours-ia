@@ -1,3 +1,5 @@
+import {watchSpeech} from './speech.js';
+
 // Contrat provisoire S3-03. Aucun enregistrement si le serveur n'annonce pas
 // explicitement la transcription. Le fichier ne contient ni jeton ni lieu.
 export async function transcribe(audio, language, signal) {
@@ -17,8 +19,15 @@ export async function transcribe(audio, language, signal) {
 const maxBytes = 5 * 1024 * 1024;
 const maxDuration = 20000;
 
-function release(job) {
+function releaseInput(job) {
   clearTimeout(job.timer);
+  job.unwatch?.();
+  job.unwatch = null;
+  job.stream?.getTracks().forEach(track => track.stop());
+  job.stream = null;
+}
+
+function release(job) {
   if (job.recorder) {
     const recorder = job.recorder;
     recorder.onstop = recorder.onerror = recorder.ondataavailable = null;
@@ -26,14 +35,13 @@ function release(job) {
       try { recorder.stop(); } catch { /* libérer aussi les pistes */ }
     }
   }
-  job.stream?.getTracks().forEach(track => track.stop());
-  job.stream = null;
+  releaseInput(job);
   job.chunks.length = 0;
 }
 
 // Une tentative est propriétaire de ses pistes, de sa minuterie et de son envoi.
 // Une autorisation tardive ne doit jamais réactiver le micro.
-export function createCapture({status, onText, upload = transcribe}) {
+export function createCapture({status, onText, upload = transcribe, detect = watchSpeech}) {
   let current = null;
 
   function cancel(next = '') {
@@ -48,6 +56,7 @@ export function createCapture({status, onText, upload = transcribe}) {
 
   async function submit(job) {
     if (job !== current) return;
+    if (document.visibilityState !== 'visible') return cancel();
     const audio = new Blob(job.chunks, {type: job.recorder.mimeType || job.chunks[0]?.type});
     release(job);
     if (!audio.size) return cancel('noSpeech');
@@ -57,6 +66,7 @@ export function createCapture({status, onText, upload = transcribe}) {
     try {
       const text = await upload(audio, job.language, job.controller.signal);
       if (job !== current) return;
+      if (document.visibilityState !== 'visible') return cancel();
       if (!text) return cancel('noSpeech');
       if (text.length > 500) return cancel('tooLong');
       clearTimeout(job.timer);
@@ -71,17 +81,15 @@ export function createCapture({status, onText, upload = transcribe}) {
   function stop() {
     const job = current;
     if (job?.recorder?.state !== 'recording') return;
-    clearTimeout(job.timer);
     try {
       job.recorder.stop();
-      job.stream?.getTracks().forEach(track => track.stop());
-      job.stream = null;
+      releaseInput(job);
     } catch {
       cancel('micError');
     }
   }
 
-  async function start(language) {
+  async function start(language, automatic = false) {
     if (current || document.visibilityState !== 'visible') return;
     const Recorder = window.MediaRecorder;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !Recorder) {
@@ -109,6 +117,13 @@ export function createCapture({status, onText, upload = transcribe}) {
       recorder.start();
       status('recording');
       job.timer = setTimeout(stop, maxDuration);
+      if (automatic) {
+        job.unwatch = detect(stream, result => {
+          if (job !== current || recorder.state !== 'recording') return;
+          if (result === 'silent') cancel('noSpeech');
+          else stop();
+        });
+      }
     } catch (error) {
       if (job === current) cancel(error.name === 'NotAllowedError' ? 'denied' : 'micError');
     }

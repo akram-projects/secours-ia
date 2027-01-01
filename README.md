@@ -31,6 +31,16 @@ Le sélecteur propose le français, l’arabe standard et la darija. L’interfa
 
 **Accord à confirmer avec S3-03.** Le bouton est désactivé tant que `GET /api/health` n’annonce pas `transcription: true`. L’adaptateur provisoire de `frontend/public/capture.js` prévoit `POST /api/transcriptions` en multipart avec `audio` (format natif du navigateur) et `language` (langue du parcours). Il attend `{"text":"…"}`. La capture est limitée à 20 secondes et l’envoi à 5 Mio. Le client ne conserve aucun fichier sonore. Les essais automatisés simulent le micro et le service.
 
+## Lecture et interruptions · S3-02
+
+**Activer le mode vocal** permet de dicter la description initiale et de lire les questions et les consignes disponibles. Le micro peut s’ouvrir après la fin d’une question. Une consigne, une confirmation en attente ou un échec de lecture ne déclenchent aucune écoute automatique. **Répéter la fiche** interrompt le micro avant la lecture. La dictée manuelle reste possible lorsque le service de transcription est disponible.
+
+La détection de fin de parole analyse le niveau sonore dans le navigateur. Après environ 1,1 seconde de silence suivant la parole, le brouillon est demandé au service de transcription. Une absence de parole détectée pendant 6 secondes annule la capture. Si l’analyse audio est indisponible, utilisez **Arrêter et transcrire**. Ces seuils restent à éprouver sur téléphone et en milieu bruyant.
+
+Un changement d’étape annule les opérations précédentes. L’appel, le relais, la clôture, le changement de langue et le passage en arrière-plan coupent le son et désactivent le mode vocal. La reprise est volontaire. Aucun enregistrement de l’utilisateur n’est mis en cache.
+
+**Accord à confirmer avec S3-08.** Le manifeste `frontend/public/audio-manifest.js` est vide en attendant les enregistrements relus. Chaque entrée de `recordings` doit associer exactement `protocol_id`, `version`, `language` et `node_id` à un champ `file` relatif au dossier `frontend/public/audio/`. Une fiche sans correspondance unique reste lisible à l’écran. Aucun fichier de remplacement n’est généré. Les tests injectent des références fictives et simulent le lecteur.
+
 ## Démarrer avec Docker Compose
 
 Installez **Docker avec Compose v2** et démarrez Docker. Compose construit l’interface React et lance FastAPI, LangGraph et Qdrant. Vous pouvez essayer le parcours sans installer Python ou Node.js et sans compte Groq.

@@ -380,6 +380,21 @@ def exercise_voice(page):
         window.tracks = 0;
         window.turns = 0;
         window.deny = true;
+        window.players = [];
+        window.AudioContext = window.webkitAudioContext = undefined;
+        window.Audio = class {
+            constructor() { window.players.push(this); }
+            play() {
+                if (window.tracks) throw new Error('Le micro est encore actif');
+                this.playing = true;
+                this.finish = this.onended;
+                this.onplaying();
+                return Promise.resolve();
+            }
+            pause() { this.playing = false; }
+            removeAttribute(key) { delete this[key]; }
+            load() {}
+        };
         Object.defineProperty(navigator, 'mediaDevices', {value: {
             async getUserMedia() {
                 if (window.deny) throw new DOMException('', 'NotAllowedError');
@@ -437,6 +452,37 @@ def exercise_voice(page):
     button(CALL).click()
     expect(button(RESUME)).to_be_enabled()
     assert page.evaluate('!tracks && dials.length === 1')
+
+    # Fichiers fictifs dans la page de test uniquement. Aucun chargement de son.
+    page.evaluate("""async () => {
+        const {recordings} = await import('/audio-manifest.js');
+        for (const node_id of ['scene', 'adult']) {
+            recordings.push({protocol_id: 'bleeding_adult_simple', version: '0.2-demo',
+                             language: 'fr', node_id, file: node_id + '.mp3'});
+        }
+    }""")
+    button(RESUME).click()
+    message.fill(DESCRIPTION)
+    button('Envoyer').click()
+    expect(page.locator('.instruction')).to_be_visible()
+    button('Activer le mode vocal').click()
+    page.wait_for_function("players[0]?.src === '/audio/scene.mp3'")
+    button('Oui').click()
+    page.wait_for_function("players[1]?.src === '/audio/adult.mp3'")
+    page.evaluate('players[0].finish()')
+    assert page.evaluate('!tracks && !players[0].playing && players[1].playing')
+    page.evaluate('players[1].finish()')
+    expect(button('Arrêter et transcrire')).to_be_enabled()
+    assert page.evaluate('tracks === 1')
+    button('Répéter la fiche').click()
+    page.wait_for_function('!tracks && players[2]?.playing')
+    button('Un opérateur me guide').click()
+    expect(button(RESUME)).to_be_enabled()
+    page.evaluate('players[2].finish()')
+    assert page.evaluate('!tracks && !players[2].playing && dials.length === 1')
+    button(RESUME).click()
+    expect(button('Activer le mode vocal')).to_be_enabled()
+    assert page.evaluate('!tracks')
 
 
 def main():

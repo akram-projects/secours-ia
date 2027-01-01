@@ -3,6 +3,7 @@ import {Header, Current, Responses, Recent, Footer, DialerHelp, Handover, Gestur
 import {LocationForm} from './location.js';
 import {Bilan} from './bilan.js';
 import {languages} from './i18n.js';
+import {useVoiceMode} from './voice.js';
 
 const h = React.createElement;
 
@@ -55,6 +56,7 @@ function App() {
 }
 
 function SessionUI(session) {
+  const mode = useVoiceMode(session);
   const [writingGesture, setWritingGesture] = React.useState(false);
   const [refreshId, setRefreshId] = React.useState(0);
   const refresh = () => setRefreshId(id => id + 1);
@@ -87,7 +89,7 @@ function SessionUI(session) {
             if (!active) refresh();
           },
         }),
-        !busy && view && h(Responses, {...session, key: view.revision}),
+        !busy && view && h(Responses, {...session, mode, key: view.revision}),
         view && !view.paused && h(Handover, {...session, key: 'relay-' + view.revision}),
         !busy && view && h(Recent, {replies, t})),
       view && h(Resources, {...session, writingGesture, refreshId, refresh})),

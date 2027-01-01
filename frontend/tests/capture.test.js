@@ -3,7 +3,7 @@ import test from 'node:test';
 import {setImmediate as settle} from 'node:timers/promises';
 import {createCapture, transcribe} from '../public/capture.js';
 
-function device({upload, permission, bytes = 3} = {}) {
+function device({upload, permission, bytes = 3, detect} = {}) {
   const log = {stops: 0, starts: 0, status: [], uploads: [], drafts: []};
   const stream = {getTracks: () => [{stop() { log.stops++; }}]};
   globalThis.window = {isSecureContext: true, MediaRecorder: class {
@@ -25,6 +25,7 @@ function device({upload, permission, bytes = 3} = {}) {
     },
   }});
   const capture = createCapture({
+    detect,
     status: value => log.status.push(value),
     onText: text => log.drafts.push(text),
     upload(...args) {
@@ -50,6 +51,32 @@ test('autorisation volontaire, libération du micro et brouillon sans envoi de t
   assert.equal(log.uploads[0][0].type, 'audio/webm');
   assert.equal(log.uploads[0][1], 'ary');
   assert.deepEqual(log.drafts, ['Réponse fictive']);
+});
+
+test('fin de parole, silence et ancien détecteur après interruption', async () => {
+  let finish, disposed = 0;
+  const {capture, log} = device({
+    detect(stream, onEnd) {
+      finish = onEnd;
+      return () => { disposed++; };
+    },
+  });
+  await capture.start('fr', true);
+  const stale = finish;
+  capture.cancel();
+  await capture.start('fr', true);
+  stale('done');
+  assert.equal(log.status.at(-1), 'recording');
+  finish('silent');
+  await settle();
+  assert.equal(log.status.at(-1), 'noSpeech');
+  assert.equal(log.uploads.length, 0);
+  await capture.start('fr', true);
+  finish('done');
+  await settle();
+  assert.equal(log.uploads.length, 1);
+  assert.equal(disposed, 3);
+  assert.equal(log.stops, 3);
 });
 
 test('refus, navigateur incompatible et arrière-plan sans envoi', async () => {
@@ -108,6 +135,24 @@ test('son vide, trop volumineux, transcription vide, trop longue ou en panne', a
     if (options.bytes != null) assert.equal(log.uploads.length, 0);
     assert.deepEqual(log.drafts, []);
   }
+});
+
+test('passage en arrière-plan entre arrêt et envoi ou avant le retour du texte', async () => {
+  const {capture, log} = device();
+  await capture.start('fr');
+  capture.stop();
+  document.visibilityState = 'hidden';
+  await settle();
+  assert.equal(log.uploads.length, 0);
+  const reply = Promise.withResolvers();
+  const second = device({upload: () => reply.promise});
+  await second.capture.start('fr');
+  second.capture.stop();
+  await settle();
+  document.visibilityState = 'hidden';
+  reply.resolve('Réponse tardive');
+  await settle();
+  assert.deepEqual(second.log.drafts, []);
 });
 
 test('adaptateur S3-03 · seuls le son et la langue sont transmis', async () => {

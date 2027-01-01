@@ -20,10 +20,12 @@ test('la coque hors ligne contient les modules et laisse passer toutes les requ√
     assert.ok(!path.startsWith('/api/'));
     assert.ok(existsSync(new URL('../public' + path, import.meta.url)), path);
   }
-  for (const module of ['location', 'bilan', 'useSession', 'app', 'api', 'components', 'i18n', 'capture', 'voice']) {
+  for (const module of ['location', 'bilan', 'useSession', 'app', 'api', 'components', 'i18n', 'capture', 'voice',
+    'audio-manifest', 'playback', 'speech']) {
     assert.ok(shell.includes('/' + module + '.js'));
   }
-  for (const path of ['/api/health', '/api/sessions/test', '/api/sessions/test/location', '/api/sessions/test/bilan', '/api/transcriptions']) {
+  for (const path of ['/api/health', '/api/sessions/test', '/api/sessions/test/location', '/api/sessions/test/bilan',
+    '/api/transcriptions', '/audio/test.mp3']) {
     listeners.fetch({request: {url: origin + path, method: 'GET'}, respondWith: assert.fail});
   }
 });
